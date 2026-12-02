@@ -28,3 +28,11 @@ fields:
   total:
     type: number
     description: Final amount due including tax (total due, gross total, amount due)
+  line_items:
+    type: array
+    description: Printed invoice rows in order, including credits or discounts
+    items:
+      description: {type: string}
+      quantity: {type: number}
+      unit_price: {type: number}
+      amount: {type: number}

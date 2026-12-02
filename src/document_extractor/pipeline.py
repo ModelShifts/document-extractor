@@ -13,7 +13,7 @@ from .models import Answer, Document, ExtractionResult
 from .pdf import NoTextLayerError, load_pdf
 from .qa import ask
 from .retrieval import get_retriever
-from .schema import load_schema
+from .schema import Schema, load_schema
 
 _DOCS: dict[tuple[str, str], Document] = {}
 
@@ -38,9 +38,9 @@ def load_document(path: str | Path, settings: Settings) -> Document:
     return doc
 
 
-def run_extract(path: str | Path, schema: str | Path, settings: Settings) -> ExtractionResult:
+def run_extract(path: str | Path, schema: str | Path | Schema, settings: Settings) -> ExtractionResult:
     doc = load_document(path, settings)
-    return extract(doc, load_schema(schema), get_llm(settings), backend=settings.backend)
+    return extract(doc, schema if isinstance(schema, Schema) else load_schema(schema), get_llm(settings), backend=settings.backend)
 
 
 def run_ask(path: str | Path, question: str, settings: Settings) -> Answer:

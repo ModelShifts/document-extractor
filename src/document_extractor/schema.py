@@ -9,20 +9,24 @@ A schema file looks like::
       total: {type: number, description: The final amount due}
 
 Supported types: ``string``, ``date`` (ISO ``YYYY-MM-DD`` output), ``number``
-(float) and ``integer``.
+(float), ``integer`` and ``array`` of scalar object fields.
 """
 
 from __future__ import annotations
 
+import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
-TYPES = {"string", "date", "number", "integer"}
+SCALAR_TYPES = {"string", "date", "number", "integer"}
+TYPES = SCALAR_TYPES | {"array"}
+DateOrder = Literal["DMY", "MDY"]
 PACKAGE_SCHEMAS = Path(__file__).resolve().parent / "schemas"  # wheel installs
 REPO_SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"  # source checkout / editable install
 
@@ -32,6 +36,7 @@ class FieldSpec:
     name: str
     type: str
     description: str
+    items: list[FieldSpec] = field(default_factory=list)
 
 
 @dataclass
@@ -39,6 +44,8 @@ class Schema:
     name: str
     description: str
     fields: list[FieldSpec]
+    date_order: DateOrder = "DMY"
+    decimal_comma: bool = False
 
     @property
     def field_names(self) -> list[str]:
@@ -61,16 +68,29 @@ def resolve_schema_path(name_or_path: str | Path) -> Path:
 def load_schema(name_or_path: str | Path) -> Schema:
     path = resolve_schema_path(name_or_path)
     data = yaml.safe_load(path.read_text())
-    fields = []
-    for name, spec in (data.get("fields") or {}).items():
-        spec = spec or {}
-        ftype = str(spec.get("type", "string"))
-        if ftype not in TYPES:
-            raise ValueError(f"{path}: field {name!r} has unknown type {ftype!r} (use one of {sorted(TYPES)})")
-        fields.append(FieldSpec(name=name, type=ftype, description=str(spec.get("description", ""))))
+
+    def field_spec(name: str, spec: dict, allow_array: bool) -> FieldSpec:
+        if not isinstance(spec, dict):
+            raise ValueError(f"{path}: field {name!r} needs a type mapping")
+        ftype = spec.get("type", "string")
+        items = []
+        if ftype == "array" and allow_array:
+            children = spec.get("items")
+            if not isinstance(children, dict) or not children:
+                raise ValueError(f"{path}: array {name!r} needs a mapping of scalar items")
+            items = [field_spec(key, child, False) for key, child in children.items()]
+        elif ftype not in SCALAR_TYPES:
+            raise ValueError(f"{path}: field {name!r} has unknown type {ftype!r}")
+        return FieldSpec(name, ftype, str(spec.get("description", "")), items)
+
+    fields = [field_spec(name, spec or {}, True) for name, spec in (data.get("fields") or {}).items()]
     if not fields:
         raise ValueError(f"{path}: schema has no fields")
-    return Schema(name=str(data.get("name", path.stem)), description=str(data.get("description", "")), fields=fields)
+    order = data.get("date_order", "DMY")
+    comma = data.get("decimal_comma", False)
+    if order not in ("DMY", "MDY") or not isinstance(comma, bool):
+        raise ValueError(f"{path}: expected date_order DMY or MDY and boolean decimal_comma")
+    return Schema(str(data.get("name", path.stem)), str(data.get("description", "")), fields, order, comma)
 
 
 # --------------------------------------------------------------------------- #
@@ -87,12 +107,14 @@ WORD_NUMBERS = {
 }
 
 
-def parse_date(text: str) -> str | None:
+def parse_date(text: str, date_order: DateOrder = "DMY") -> str | None:
     s = text.strip().lower().replace(",", " ")
     if m := re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", s):
         y, mo, d = map(int, m.groups())
     elif m := re.search(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b", s):
-        d, mo, y = map(int, m.groups())  # day-first, as on the sample documents
+        d, mo, y = map(int, m.groups())
+        if date_order == "MDY":
+            d, mo = mo, d
         if mo > 12 and d <= 12:
             d, mo = mo, d
     elif m := re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\s+(\d{4})\b", s):
@@ -113,7 +135,8 @@ def parse_date(text: str) -> str | None:
         return None
 
 
-def parse_number(text: str) -> float | None:
+def parse_decimal(text: str, decimal_comma: bool = False) -> Decimal | None:
+    """Read a printed amount without rounding through binary floating point."""
     s = re.sub(r"[^\d,.\-]", "", str(text))
     if not re.search(r"\d", s):
         return None
@@ -122,19 +145,34 @@ def parse_number(text: str) -> float | None:
             s = s.replace(".", "").replace(",", ".")
         else:  # 1,234.56
             s = s.replace(",", "")
+    elif decimal_comma and "," in s:
+        s = s.replace(",", ".")
+    elif decimal_comma and re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s):
+        s = s.replace(".", "")
     elif "," in s:
         head, _, tail = s.rpartition(",")
         s = s.replace(",", "") if len(tail) == 3 else f"{head.replace(',', '')}.{tail}"
     try:
-        return float(s)
-    except ValueError:
+        return Decimal(s)
+    except InvalidOperation:
         return None
 
 
-def parse_integer(text: str) -> int | None:
+def parse_number(text: str, decimal_comma: bool = False) -> float | None:
+    number = parse_decimal(text, decimal_comma)
+    if number is None:
+        return None
+    value = float(number)
+    return value if math.isfinite(value) else None
+
+
+def parse_integer(text: str, decimal_comma: bool = False) -> int | None:
     s = str(text).lower()
     if m := re.search(r"\(\s*(\d+)\s*\)", s):
         return int(m.group(1))
+    if decimal_comma and (m := re.search(r"-?\d[\d.,]*", s)):
+        number = parse_number(m.group(), decimal_comma=True)
+        return int(number) if number is not None and number.is_integer() else None
     if m := re.search(r"-?\d[\d,]*", s):
         return int(m.group(0).replace(",", ""))
     for word, n in sorted(WORD_NUMBERS.items(), key=lambda kv: -len(kv[0])):
@@ -143,18 +181,23 @@ def parse_integer(text: str) -> int | None:
     return None
 
 
-def coerce(value: Any, ftype: str) -> Any:
+def is_missing(value: Any) -> bool:
+    return value is None or isinstance(value, str) and value.strip().lower() in {"", "null", "none", "n/a", "not found"}
+
+
+def coerce(value: Any, ftype: str, date_order: DateOrder = "DMY", decimal_comma: bool = False) -> Any:
     """Convert a raw model value to the schema type. Returns ``None`` when it cannot."""
-    if value is None:
-        return None
-    if isinstance(value, str) and value.strip().lower() in {"", "null", "none", "n/a", "not found"}:
+    if is_missing(value) or isinstance(value, (dict, list, bool)):
         return None
     if ftype == "string":
         return str(value).strip()
     if ftype == "date":
-        return parse_date(str(value))
+        return parse_date(str(value), date_order)
     if ftype == "number":
-        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else parse_number(value)
+        if isinstance(value, (int, float, Decimal)):
+            number = float(Decimal(str(value)))
+            return number if math.isfinite(number) else None
+        return parse_number(value, decimal_comma)
     if ftype == "integer":
-        return int(value) if isinstance(value, int) and not isinstance(value, bool) else parse_integer(str(value))
+        return int(value) if isinstance(value, int) and not isinstance(value, bool) else parse_integer(str(value), decimal_comma)
     return value

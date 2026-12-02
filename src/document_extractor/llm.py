@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal
 from typing import Any, Protocol
 
 from .config import Settings
@@ -34,13 +35,31 @@ class APIChat:
         self.max_new_tokens = settings.max_new_tokens
 
     def complete(self, messages: list[Message], max_new_tokens: int | None = None) -> str:
+        return self._request(messages, max_new_tokens)
+
+    def _request(self, messages: list[Message], max_new_tokens: int | None = None, **options: Any) -> str:
         response = self.client.chat.completions.create(
             model=self.name,
             messages=messages,
             temperature=0,
+            **options,
             max_tokens=max_new_tokens or self.max_new_tokens,
         )
         return response.choices[0].message.content or ""
+
+    def complete_json(self, messages: list[Message]) -> str:
+        """Request JSON mode where the endpoint supports it."""
+        from openai import APIStatusError
+
+        try:
+            return self._request(messages, response_format={"type": "json_object"})
+        except APIStatusError as exc:
+            detail = str(exc).lower()
+            if exc.status_code not in (400, 422, 501) or not any(
+                term in detail for term in ("response_format", "response format", "json mode", "json_object")
+            ):
+                raise
+        return self.complete(messages)
 
 
 class HFChat:
@@ -108,26 +127,12 @@ def get_ocr(settings: Settings):
 
 def parse_json_object(text: str) -> dict[str, Any]:
     """Pull the first JSON object out of a model reply (tolerates code fences and chatter)."""
-    text = re.sub(r"```(?:json)?", "", text)
-    start = text.find("{")
-    if start < 0:
-        raise ValueError(f"model reply has no JSON object: {text[:200]!r}")
-    depth, in_str, esc = 0, False, False
-    for i in range(start, len(text)):
-        ch = text[i]
-        if in_str:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-        elif ch == '"':
-            in_str = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return json.loads(text[start : i + 1])
-    raise ValueError(f"model reply has an unterminated JSON object: {text[:200]!r}")
+    text = re.sub(r"```(?:json)?", "", text).strip()
+    opener = re.search(r"[\[{]", text)
+    if opener is None or opener.group() != "{":
+        raise ValueError("model reply must contain a JSON object")
+    def invalid_constant(token: str) -> None:
+        raise ValueError(f"{token} is not a JSON number")
+
+    data, _ = json.JSONDecoder(parse_float=Decimal, parse_constant=invalid_constant).raw_decode(text[opener.start():])
+    return data

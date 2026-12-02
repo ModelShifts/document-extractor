@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -38,10 +38,32 @@ class Source(BaseModel):
     text: str
 
 
-class FieldValue(BaseModel):
+class ScalarValue(BaseModel):
     value: Any = None
     raw: str | None = None  # the text the model returned before type conversion
     source: Source | None = None
+    status: Literal["verified", "ambiguous", "ungrounded", "missing"] = "missing"
+    match_score: float | None = None
+    candidates: int = 0
+
+
+class FieldValue(ScalarValue):
+    rows: list[dict[str, ScalarValue]] | None = None
+
+
+class Check(BaseModel):
+    rule: str
+    fields: list[str]
+    status: Literal["passed", "failed", "skipped"]
+    message: str
+
+
+class Diagnostics(BaseModel):
+    windows: int = 0
+    truncated: bool = False
+    repaired: bool = False
+    parse_error: bool = False
+    failed_windows: list[list[int]] = Field(default_factory=list)
 
 
 class ExtractionResult(BaseModel):
@@ -50,6 +72,9 @@ class ExtractionResult(BaseModel):
     backend: str
     model: str
     fields: dict[str, FieldValue]
+    diagnostics: Diagnostics = Field(default_factory=Diagnostics)
+    checks: list[Check] = Field(default_factory=list)
+    issues: list[Check] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True}
 

@@ -8,6 +8,32 @@
     "seller_name": "Example Logistics Inc.",
     "buyer_name": "Sample Robotics Ltd.",
     "currency": "USD",
+    "line_items": [
+      {
+        "description": "Container unloading",
+        "quantity": 4,
+        "unit_price": 840.57,
+        "amount": 3362.28
+      },
+      {
+        "description": "Shrink wrapping, per pallet",
+        "quantity": 2,
+        "unit_price": 608.06,
+        "amount": 1216.12
+      },
+      {
+        "description": "Pallet storage, per week",
+        "quantity": 12,
+        "unit_price": 586.91,
+        "amount": 7042.92
+      },
+      {
+        "description": "Forklift hire, per hour",
+        "quantity": 9,
+        "unit_price": 108.14,
+        "amount": 973.26
+      }
+    ],
     "subtotal": 12594.58,
     "tax": 881.62,
     "total": 13476.2

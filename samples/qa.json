@@ -1,0 +1,20 @@
+[
+  {
+    "file": "invoice-three-page.pdf",
+    "question": "How many storage trays were invoiced?",
+    "answers": ["4", "four"],
+    "page": 2
+  },
+  {
+    "file": "invoice-three-page.pdf",
+    "question": "What is the signed amount of the volume allowance?",
+    "answers": ["-100.00", "-100"],
+    "page": 3
+  },
+  {
+    "file": "contract-supply.pdf",
+    "question": "Which jurisdiction's laws govern the agreement?",
+    "answers": ["England and Wales"],
+    "page": 1
+  }
+]

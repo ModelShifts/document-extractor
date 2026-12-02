@@ -8,6 +8,26 @@
     "seller_name": "Demo Freight GmbH",
     "buyer_name": "Northwind Parts Pte. Ltd.",
     "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Spring washer M8, pack of 100",
+        "quantity": 4,
+        "unit_price": 248.73,
+        "amount": 994.92
+      },
+      {
+        "description": "Aluminium extrusion 20x20, 1 m",
+        "quantity": 7,
+        "unit_price": 209.72,
+        "amount": 1468.04
+      },
+      {
+        "description": "Timing belt HTD 5M-450",
+        "quantity": 7,
+        "unit_price": 98.3,
+        "amount": 688.1
+      }
+    ],
     "subtotal": 3151.06,
     "tax": 598.7,
     "total": 3749.76

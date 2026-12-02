@@ -16,7 +16,7 @@ def verbatim_reply(name):
             "invoice_number": "NWP-2026-0412", "invoice_date": "14 March 2026", "due_date": "13 April 2026",
             "seller_name": "Northwind Parts Pte. Ltd.", "buyer_name": "Example Logistics Pte. Ltd.",
             "currency": "SGD", "subtotal": f"{t['subtotal']:,.2f}", "tax": f"{t['tax']:,.2f}",
-            "total": f"{t['total']:,.2f}",
+            "total": f"{t['total']:,.2f}", "line_items": t["line_items"],
         },
     }[name]
 
@@ -28,7 +28,14 @@ def test_extract_types_and_sources(samples, fake_llm):
     result = extract(doc, load_schema("invoice"), llm, backend="test")
     want = truth(name)["fields"]
     assert result.values() == want
+    # This layout prints the currency next to all three totals without a currency label.
+    assert result.fields["currency"].status == "ambiguous"
+    assert result.fields["currency"].candidates == 3
+    assert result.fields["currency"].source is None
+    assert all(cell.source for row in result.fields["line_items"].rows for cell in row.values())
     for field, fv in result.fields.items():
+        if field in ("currency", "line_items"):
+            continue
         assert fv.source is not None, field
         assert fv.source.page == 1
     assert result.fields["invoice_number"].source.text == "NWP-2026-0412"

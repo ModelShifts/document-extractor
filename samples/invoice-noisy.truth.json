@@ -1,0 +1,191 @@
+{
+  "file": "invoice-noisy.pdf",
+  "schema": "invoice",
+  "fields": {
+    "invoice_number": "SCAN-026",
+    "seller_name": "Placeholder Crate Co.",
+    "buyer_name": "Sample Depot Ltd.",
+    "invoice_date": "2026-03-04",
+    "due_date": "2026-04-08",
+    "currency": "SGD",
+    "subtotal": 1264.56,
+    "tax": 126.46,
+    "total": 1391.02,
+    "line_items": [
+      {
+        "description": "Calibration kit",
+        "quantity": 2,
+        "unit_price": 617.28,
+        "amount": 1234.56
+      },
+      {
+        "description": "Shipping sleeve",
+        "quantity": 4,
+        "unit_price": 7.5,
+        "amount": 30.0
+      }
+    ]
+  },
+  "locations": {
+    "invoice_number": {
+      "page": 1,
+      "bbox": [
+        228.058,
+        98.735,
+        276.284,
+        111.217
+      ]
+    },
+    "seller_name": {
+      "page": 1,
+      "bbox": [
+        229.0,
+        114.057,
+        327.712,
+        129.186
+      ]
+    },
+    "buyer_name": {
+      "page": 1,
+      "bbox": [
+        229.942,
+        132.839,
+        313.132,
+        147.154
+      ]
+    },
+    "invoice_date": {
+      "page": 1,
+      "bbox": [
+        230.883,
+        152.522,
+        281.354,
+        165.122
+      ]
+    },
+    "due_date": {
+      "page": 1,
+      "bbox": [
+        231.825,
+        170.49,
+        282.296,
+        183.09
+      ]
+    },
+    "currency": {
+      "page": 1,
+      "bbox": [
+        232.766,
+        189.942,
+        254.92,
+        201.058
+      ]
+    },
+    "subtotal": {
+      "page": 1,
+      "bbox": [
+        502.752,
+        311.022,
+        542.124,
+        323.041
+      ]
+    },
+    "tax": {
+      "page": 1,
+      "bbox": [
+        512.018,
+        328.991,
+        543.065,
+        340.573
+      ]
+    },
+    "total": {
+      "page": 1,
+      "bbox": [
+        504.635,
+        346.959,
+        544.007,
+        358.977
+      ]
+    },
+    "line_items": [
+      {
+        "description": {
+          "page": 1,
+          "bbox": [
+            39.686,
+            266.093,
+            100.668,
+            279.245
+          ]
+        },
+        "quantity": {
+          "page": 1,
+          "bbox": [
+            325.599,
+            253.986,
+            331.672,
+            264.259
+          ]
+        },
+        "unit_price": {
+          "page": 1,
+          "bbox": [
+            395.45,
+            249.016,
+            426.497,
+            260.598
+          ]
+        },
+        "amount": {
+          "page": 1,
+          "bbox": [
+            499.195,
+            243.142,
+            538.567,
+            255.161
+          ]
+        }
+      },
+      {
+        "description": {
+          "page": 1,
+          "bbox": [
+            40.732,
+            285.534,
+            111.716,
+            299.209
+          ]
+        },
+        "quantity": {
+          "page": 1,
+          "bbox": [
+            326.645,
+            273.951,
+            332.718,
+            284.224
+          ]
+        },
+        "unit_price": {
+          "page": 1,
+          "bbox": [
+            407.596,
+            268.981,
+            427.543,
+            279.981
+          ]
+        },
+        "amount": {
+          "page": 1,
+          "bbox": [
+            514.116,
+            263.107,
+            539.613,
+            274.398
+          ]
+        }
+      }
+    ]
+  },
+  "schema_options": {}
+}

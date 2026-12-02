@@ -8,6 +8,26 @@
     "seller_name": "Acme Example Services Pte. Ltd.",
     "buyer_name": "Northwind Parts Pte. Ltd.",
     "currency": "SGD",
+    "line_items": [
+      {
+        "description": "Customs documentation",
+        "quantity": null,
+        "unit_price": null,
+        "amount": 1236.55
+      },
+      {
+        "description": "Cross-dock handling",
+        "quantity": null,
+        "unit_price": null,
+        "amount": 2943.12
+      },
+      {
+        "description": "Last-mile delivery, zone B",
+        "quantity": null,
+        "unit_price": null,
+        "amount": 1039.7
+      }
+    ],
     "subtotal": 5219.37,
     "tax": 469.74,
     "total": 5689.11

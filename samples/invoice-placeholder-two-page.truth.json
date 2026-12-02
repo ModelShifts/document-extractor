@@ -8,6 +8,188 @@
     "seller_name": "Placeholder Supplies Pte. Ltd.",
     "buyer_name": "Sample Robotics Ltd.",
     "currency": "SGD",
+    "line_items": [
+      {
+        "description": "Proximity sensor, inductive (batch C)",
+        "quantity": 10,
+        "unit_price": 13.34,
+        "amount": 133.4
+      },
+      {
+        "description": "Spring washer M8, pack of 100 (batch A)",
+        "quantity": 3,
+        "unit_price": 51.09,
+        "amount": 153.27
+      },
+      {
+        "description": "Shaft coupling 8 mm to 10 mm (batch C)",
+        "quantity": 9,
+        "unit_price": 12.84,
+        "amount": 115.56
+      },
+      {
+        "description": "Timing belt HTD 5M-450 (batch B)",
+        "quantity": 2,
+        "unit_price": 50.29,
+        "amount": 100.58
+      },
+      {
+        "description": "Proximity sensor, inductive (batch A)",
+        "quantity": 5,
+        "unit_price": 40.78,
+        "amount": 203.9
+      },
+      {
+        "description": "Timing belt HTD 5M-450 (batch C)",
+        "quantity": 7,
+        "unit_price": 59.22,
+        "amount": 414.54
+      },
+      {
+        "description": "Hex bolt M8 x 40, zinc (batch C)",
+        "quantity": 2,
+        "unit_price": 30.18,
+        "amount": 60.36
+      },
+      {
+        "description": "Stepper driver board (batch C)",
+        "quantity": 12,
+        "unit_price": 45.7,
+        "amount": 548.4
+      },
+      {
+        "description": "Aluminium extrusion 20x20, 1 m (batch C)",
+        "quantity": 4,
+        "unit_price": 18.79,
+        "amount": 75.16
+      },
+      {
+        "description": "Hex bolt M8 x 40, zinc (batch A)",
+        "quantity": 1,
+        "unit_price": 5.25,
+        "amount": 5.25
+      },
+      {
+        "description": "Proximity sensor, inductive (batch B)",
+        "quantity": 6,
+        "unit_price": 50.69,
+        "amount": 304.14
+      },
+      {
+        "description": "Bearing 6204-2RS (batch C)",
+        "quantity": 4,
+        "unit_price": 26.45,
+        "amount": 105.8
+      },
+      {
+        "description": "Linear rail MGN12, 400 mm (batch C)",
+        "quantity": 4,
+        "unit_price": 48.78,
+        "amount": 195.12
+      },
+      {
+        "description": "Aluminium extrusion 20x20, 1 m (batch B)",
+        "quantity": 4,
+        "unit_price": 33.18,
+        "amount": 132.72
+      },
+      {
+        "description": "Cable chain 10x15, 1 m (batch A)",
+        "quantity": 2,
+        "unit_price": 5.94,
+        "amount": 11.88
+      },
+      {
+        "description": "Shaft coupling 8 mm to 10 mm (batch B)",
+        "quantity": 7,
+        "unit_price": 28.9,
+        "amount": 202.3
+      },
+      {
+        "description": "Stepper driver board (batch A)",
+        "quantity": 8,
+        "unit_price": 37.23,
+        "amount": 297.84
+      },
+      {
+        "description": "Stepper driver board (batch B)",
+        "quantity": 10,
+        "unit_price": 24.97,
+        "amount": 249.7
+      },
+      {
+        "description": "Spring washer M8, pack of 100 (batch C)",
+        "quantity": 5,
+        "unit_price": 35.66,
+        "amount": 178.3
+      },
+      {
+        "description": "Timing belt HTD 5M-450 (batch A)",
+        "quantity": 3,
+        "unit_price": 7.43,
+        "amount": 22.29
+      },
+      {
+        "description": "Cable chain 10x15, 1 m (batch B)",
+        "quantity": 2,
+        "unit_price": 15.55,
+        "amount": 31.1
+      },
+      {
+        "description": "Spring washer M8, pack of 100 (batch B)",
+        "quantity": 3,
+        "unit_price": 29.68,
+        "amount": 89.04
+      },
+      {
+        "description": "Linear rail MGN12, 400 mm (batch A)",
+        "quantity": 11,
+        "unit_price": 51.65,
+        "amount": 568.15
+      },
+      {
+        "description": "Shaft coupling 8 mm to 10 mm (batch A)",
+        "quantity": 12,
+        "unit_price": 55.42,
+        "amount": 665.04
+      },
+      {
+        "description": "Hex bolt M8 x 40, zinc (batch B)",
+        "quantity": 3,
+        "unit_price": 14.83,
+        "amount": 44.49
+      },
+      {
+        "description": "Bearing 6204-2RS (batch A)",
+        "quantity": 9,
+        "unit_price": 41.25,
+        "amount": 371.25
+      },
+      {
+        "description": "Cable chain 10x15, 1 m (batch C)",
+        "quantity": 11,
+        "unit_price": 37.46,
+        "amount": 412.06
+      },
+      {
+        "description": "Aluminium extrusion 20x20, 1 m (batch A)",
+        "quantity": 2,
+        "unit_price": 19.76,
+        "amount": 39.52
+      },
+      {
+        "description": "Linear rail MGN12, 400 mm (batch B)",
+        "quantity": 4,
+        "unit_price": 24.69,
+        "amount": 98.76
+      },
+      {
+        "description": "Bearing 6204-2RS (batch B)",
+        "quantity": 10,
+        "unit_price": 37.43,
+        "amount": 374.3
+      }
+    ],
     "subtotal": 6204.22,
     "tax": 558.38,
     "total": 6762.6

@@ -8,6 +8,38 @@
     "seller_name": "Northwind Parts Pte. Ltd.",
     "buyer_name": "Example Logistics Pte. Ltd.",
     "currency": "SGD",
+    "line_items": [
+      {
+        "description": "Hex bolt M8 x 40, zinc",
+        "quantity": 6,
+        "unit_price": 170.46,
+        "amount": 1022.76
+      },
+      {
+        "description": "Aluminium extrusion 20x20, 1 m",
+        "quantity": 12,
+        "unit_price": 88.98,
+        "amount": 1067.76
+      },
+      {
+        "description": "Proximity sensor, inductive",
+        "quantity": 7,
+        "unit_price": 148.77,
+        "amount": 1041.39
+      },
+      {
+        "description": "Bearing 6204-2RS",
+        "quantity": 2,
+        "unit_price": 131.3,
+        "amount": 262.6
+      },
+      {
+        "description": "Linear rail MGN12, 400 mm",
+        "quantity": 12,
+        "unit_price": 137.36,
+        "amount": 1648.32
+      }
+    ],
     "subtotal": 5042.83,
     "tax": 453.85,
     "total": 5496.68

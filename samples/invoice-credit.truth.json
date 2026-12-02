@@ -1,0 +1,183 @@
+{
+  "file": "invoice-credit.pdf",
+  "schema": "invoice",
+  "fields": {
+    "invoice_number": "CR-014",
+    "seller_name": "Placeholder Crate Co.",
+    "buyer_name": "Sample Depot Ltd.",
+    "invoice_date": "2026-03-04",
+    "due_date": null,
+    "currency": "SGD",
+    "subtotal": -135,
+    "tax": -13.5,
+    "total": -148.5,
+    "line_items": [
+      {
+        "description": "Returned storage tray",
+        "quantity": 3,
+        "unit_price": -40,
+        "amount": -120
+      },
+      {
+        "description": "Freight credit",
+        "quantity": 1,
+        "unit_price": -15,
+        "amount": -15
+      }
+    ]
+  },
+  "locations": {
+    "invoice_number": {
+      "page": 1,
+      "bbox": [
+        245,
+        98.07,
+        279.45,
+        108.07
+      ]
+    },
+    "seller_name": {
+      "page": 1,
+      "bbox": [
+        245,
+        116.07,
+        343.37,
+        126.07
+      ]
+    },
+    "buyer_name": {
+      "page": 1,
+      "bbox": [
+        245,
+        134.07,
+        327.82,
+        144.07
+      ]
+    },
+    "invoice_date": {
+      "page": 1,
+      "bbox": [
+        245,
+        152.07,
+        295.04,
+        162.07
+      ]
+    },
+    "due_date": null,
+    "currency": {
+      "page": 1,
+      "bbox": [
+        245,
+        188.07,
+        266.67,
+        198.07
+      ]
+    },
+    "subtotal": {
+      "page": 1,
+      "bbox": [
+        513.366,
+        324.07,
+        547.276,
+        334.07
+      ]
+    },
+    "tax": {
+      "page": 1,
+      "bbox": [
+        518.926,
+        342.07,
+        547.276,
+        352.07
+      ]
+    },
+    "total": {
+      "page": 1,
+      "bbox": [
+        513.366,
+        360.07,
+        547.276,
+        370.07
+      ]
+    },
+    "line_items": [
+      {
+        "description": {
+          "page": 1,
+          "bbox": [
+            48,
+            256.07,
+            144.71,
+            266.07
+          ]
+        },
+        "quantity": {
+          "page": 1,
+          "bbox": [
+            334.44,
+            256.07,
+            340.0,
+            266.07
+          ]
+        },
+        "unit_price": {
+          "page": 1,
+          "bbox": [
+            406.65,
+            256.07,
+            435.0,
+            266.07
+          ]
+        },
+        "amount": {
+          "page": 1,
+          "bbox": [
+            513.366,
+            256.07,
+            547.276,
+            266.07
+          ]
+        }
+      },
+      {
+        "description": {
+          "page": 1,
+          "bbox": [
+            48,
+            276.07,
+            106.35,
+            286.07
+          ]
+        },
+        "quantity": {
+          "page": 1,
+          "bbox": [
+            334.44,
+            276.07,
+            340.0,
+            286.07
+          ]
+        },
+        "unit_price": {
+          "page": 1,
+          "bbox": [
+            406.65,
+            276.07,
+            435.0,
+            286.07
+          ]
+        },
+        "amount": {
+          "page": 1,
+          "bbox": [
+            518.926,
+            276.07,
+            547.276,
+            286.07
+          ]
+        }
+      }
+    ]
+  },
+  "schema_options": {}
+}

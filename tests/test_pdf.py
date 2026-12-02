@@ -45,3 +45,20 @@ def test_scanned_pdf_uses_ocr_engine(samples):
 def test_render_page(samples):
     img = render_page(samples / "invoice-northwind-classic.pdf", 1, scale=1.0)
     assert abs(img.width - 595) <= 1 and abs(img.height - 842) <= 1
+
+
+def test_noisy_scan_truth_follows_rotated_ink(samples):
+    from conftest import truth
+
+    name = "invoice-noisy"
+    path = samples / f"{name}.pdf"
+    with pytest.raises(NoTextLayerError):
+        load_pdf(path)
+    image = render_page(path, 1, scale=2).convert("L")
+    locations = truth(name)["locations"]
+    boxes = [locations[k] for k in ("invoice_number", "seller_name", "total")]
+    boxes.extend(locations["line_items"][0].values())
+    for box in boxes:
+        assert box["page"] == 1
+        crop = image.crop(tuple(round(pt * 2) for pt in box["bbox"]))
+        assert sum(crop.histogram()[:120]) > crop.width * crop.height * 0.035

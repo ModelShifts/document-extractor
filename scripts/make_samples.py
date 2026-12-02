@@ -21,6 +21,11 @@ from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+if __package__:
+    from .sample_layout import COLUMNS, InvoiceTruth, hard_invoice
+else:
+    from sample_layout import COLUMNS, InvoiceTruth, hard_invoice
+
 OUT = Path(__file__).resolve().parent.parent / "samples"
 INK = HexColor("#1c1a17")
 RUST = HexColor("#8a3a24")
@@ -49,9 +54,14 @@ def totals(items, rate: float) -> tuple[float, float, float]:
     return sub, tax, round(sub + tax, 2)
 
 
-def write_truth(name: str, schema: str, fields: dict) -> None:
+def write_truth(name: str, schema: str, data: dict | InvoiceTruth) -> None:
+    truth = {"file": f"{name}.pdf", "schema": schema}
+    if isinstance(data, InvoiceTruth):
+        truth.update(fields=data.fields, locations=data.locations, schema_options=data.schema_options)
+    else:
+        truth["fields"] = data
     (OUT / f"{name}.truth.json").write_text(
-        json.dumps({"file": f"{name}.pdf", "schema": schema, "fields": fields}, indent=2) + "\n"
+        json.dumps(truth, indent=2) + "\n"
     )
 
 
@@ -149,6 +159,7 @@ def invoice_classic(path: Path) -> dict:
         "seller_name": "Northwind Parts Pte. Ltd.",
         "buyer_name": "Example Logistics Pte. Ltd.",
         "currency": "SGD",
+        "line_items": [dict(zip(COLUMNS, row)) for row in items],
         "subtotal": sub,
         "tax": tax,
         "total": total,
@@ -229,6 +240,7 @@ def invoice_banner(path: Path) -> dict:
         "seller_name": "Example Logistics Inc.",
         "buyer_name": "Sample Robotics Ltd.",
         "currency": "USD",
+        "line_items": [dict(zip(COLUMNS, row)) for row in items],
         "subtotal": sub,
         "tax": tax,
         "total": total,
@@ -308,6 +320,7 @@ def invoice_compact(path: Path) -> dict:
         "seller_name": "Demo Freight GmbH",
         "buyer_name": "Northwind Parts Pte. Ltd.",
         "currency": "EUR",
+        "line_items": [dict(zip(COLUMNS, row)) for row in items],
         "subtotal": sub,
         "tax": tax,
         "total": total,
@@ -375,6 +388,7 @@ def invoice_two_page(path: Path) -> dict:
         "seller_name": "Placeholder Supplies Pte. Ltd.",
         "buyer_name": "Sample Robotics Ltd.",
         "currency": "SGD",
+        "line_items": [dict(zip(COLUMNS, row)) for row in items],
         "subtotal": sub,
         "tax": tax,
         "total": total,
@@ -560,6 +574,7 @@ def invoice_scanned(path: Path) -> dict:
         "seller_name": "Acme Example Services Pte. Ltd.",
         "buyer_name": "Northwind Parts Pte. Ltd.",
         "currency": "SGD",
+        "line_items": [dict(zip(COLUMNS, (desc, None, None, amt))) for desc, _, _, amt in items],
         "subtotal": sub,
         "tax": tax,
         "total": total,
@@ -578,10 +593,15 @@ DOCS = [
 
 
 def main() -> None:
+    rng.seed(20260311)
     OUT.mkdir(exist_ok=True)
     for name, schema, fn in DOCS:
         fields = fn(OUT / f"{name}.pdf")
         write_truth(name, schema, fields)
+        print(f"wrote samples/{name}.pdf")
+    for kind in ("three-page", "german", "us", "noisy", "credit"):
+        name = f"invoice-{kind}"
+        write_truth(name, "invoice", hard_invoice(OUT / f"{name}.pdf", kind))
         print(f"wrote samples/{name}.pdf")
 
 

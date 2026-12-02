@@ -15,10 +15,8 @@
 
 ## Features
 
-All five features below work in v1. See [Limitations](#limitations) for what they do not cover yet.
-
 - **Field extraction to JSON**: define the fields you want (invoice number, totals, parties, dates) and get typed JSON back.
-- **Source citation per value**: every value carries the page and bounding box it came from, so it can be checked in one click.
+- **Source citation per value**: a unique match carries its page, bounding box and printed text. Equally ranked matches are marked ambiguous.
 - **Q&A over the document (RAG)**: ask a question and get an answer grounded in cited passages.
 - **Batch mode**: point it at a folder and get one CSV or JSON file per run.
 - **Web demo**: pick a sample or upload a PDF, see fields highlighted on the page.
@@ -128,26 +126,33 @@ python -m llama_cpp.server --model models/qwen2.5-1.5b-instruct-q4_k_m.gguf --n_
 
 ### Schemas
 
-A schema is a YAML file that lists fields and their types (`string`, `date`, `number`, `integer`). See [`schemas/invoice.yaml`](schemas/invoice.yaml) and [`schemas/contract.yaml`](schemas/contract.yaml). Dates come back as `YYYY-MM-DD` and amounts as numbers. The model is asked to copy each value as printed, and the value is then matched back to the words on the page to find its box.
+A YAML schema lists the scalar fields (`string`, `date`, `number`, `integer`) and any arrays of rows. The invoice schema defines `line_items.items` as a mapping of scalar fields for description, quantity, unit price and amount. Top-level `date_order` defaults to `DMY`. Set it to `MDY` for month-first numeric dates. Set `decimal_comma: true` for comma decimals and period thousands separators. Dates come back as `YYYY-MM-DD`. [Invoice schema](schemas/invoice.yaml) · [Contract schema](schemas/contract.yaml)
+
+Each scalar field has a typed `value`, the model's `raw` spelling, and a `status`. A `verified` field has a unique matching span. An `ambiguous` field has tied candidates, an `ungrounded` field lacks usable evidence, and a `missing` field has no value. `match_score` measures text similarity and `candidates` counts the equally best qualifying spans. Line items expose typed objects in `value` and the corresponding cell evidence in `rows`.
+
+Extraction packs pages into windows and splits oversized pages at line or word boundaries. `diagnostics` records the window count, any input clipping, successful JSON repair, and windows that still failed after repair. Invoice `checks` report arithmetic, date order and currency checks. A missing operand skips the check. Failed checks also appear in `issues`.
 
 ### Sample documents and tests
 
-`samples/` holds seven synthetic PDFs (four invoice layouts, two contracts, one image-only scan) with a ground-truth file for each. All names and figures in them are fictional.
+`samples/` includes synthetic invoices, contracts, image-only scans, and a credit note with an absent due date. The hard fixtures include draw-time coordinates for printed values and row cells. The original layouts also have typed truth, including line items on invoices. All names and figures are fictional.
 
 ```bash
 pip install -e ".[dev]"
-python scripts/make_samples.py   # regenerate samples/
-pytest                           # uses a mocked model, no downloads
-python scripts/evaluate.py       # compare the configured backend with the ground truth
+python scripts/make_samples.py
+pytest
+python scripts/evaluate.py
+python scripts/evaluate.py --qa --out eval/run.json
 ```
+
+The evaluator applies the locale hints recorded for each fixture. It reports per-field correct/expected counts, null abstention, and joint value and location accuracy on annotated values. A location needs the correct page and a box IoU of at least 0.5. Row F1 counts complete matching rows with multiplicity. The optional Q&A check scores an accepted answer phrase and the cited page. `--out` writes results, errors, durations and run metadata to JSON with a sibling Markdown table. Failed documents stay in the denominators.
 
 ## Limitations
 
 - The samples are synthetic and have simple layouts. The project has not been measured on real-world documents.
 - On a CPU, extraction with the open models takes tens of seconds per document, and loading Qwen, bge-m3 and Florence-2 together needs several GB of memory. The 7B default needs a GPU.
 - Florence-2 reads a scanned page in one pass, so small or dense text can be misread. On the API backend, OCR through `MS_VISION_MODEL` is implemented but has only been tested with a mocked model.
-- Source boxes come from matching the value against the page text. If a value is printed more than once, the copy closest to a matching label is used, which is not always the one the model read.
-- Numeric dates such as `03.02.2026` are read day-first.
+- Source boxes come from matching the value against the page text. A same-line label can disambiguate repeated values. Ties have no source box.
+- Ambiguous numeric dates depend on the schema’s date order. Dense invoice tables may require a higher `MS_MAX_NEW_TOKENS` setting.
 - The web demo saves results under `.cache/results` and reuses them for the same file, schema and model.
 
 ## Roadmap

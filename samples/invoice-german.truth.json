@@ -1,0 +1,193 @@
+{
+  "file": "invoice-german.pdf",
+  "schema": "invoice",
+  "fields": {
+    "invoice_number": "RE-028",
+    "seller_name": "Example Crate GmbH",
+    "buyer_name": "Sample Depot Ltd.",
+    "invoice_date": "2026-03-04",
+    "due_date": "2026-04-08",
+    "currency": "EUR",
+    "subtotal": 1264.56,
+    "tax": 126.46,
+    "total": 1391.02,
+    "line_items": [
+      {
+        "description": "Kalibriersatz",
+        "quantity": 2,
+        "unit_price": 617.28,
+        "amount": 1234.56
+      },
+      {
+        "description": "Versandh\u00fclse",
+        "quantity": 4,
+        "unit_price": 7.5,
+        "amount": 30.0
+      }
+    ]
+  },
+  "locations": {
+    "invoice_number": {
+      "page": 1,
+      "bbox": [
+        245,
+        98.07,
+        278.9,
+        108.07
+      ]
+    },
+    "seller_name": {
+      "page": 1,
+      "bbox": [
+        245,
+        116.07,
+        342.8,
+        126.07
+      ]
+    },
+    "buyer_name": {
+      "page": 1,
+      "bbox": [
+        245,
+        134.07,
+        327.82,
+        144.07
+      ]
+    },
+    "invoice_date": {
+      "page": 1,
+      "bbox": [
+        245,
+        152.07,
+        295.04,
+        162.07
+      ]
+    },
+    "due_date": {
+      "page": 1,
+      "bbox": [
+        245,
+        170.07,
+        295.04,
+        180.07
+      ]
+    },
+    "currency": {
+      "page": 1,
+      "bbox": [
+        245,
+        188.07,
+        266.11,
+        198.07
+      ]
+    },
+    "subtotal": {
+      "page": 1,
+      "bbox": [
+        508.356,
+        324.07,
+        547.276,
+        334.07
+      ]
+    },
+    "tax": {
+      "page": 1,
+      "bbox": [
+        516.696,
+        342.07,
+        547.276,
+        352.07
+      ]
+    },
+    "total": {
+      "page": 1,
+      "bbox": [
+        508.356,
+        360.07,
+        547.276,
+        370.07
+      ]
+    },
+    "line_items": [
+      {
+        "description": {
+          "page": 1,
+          "bbox": [
+            48,
+            256.07,
+            103.01,
+            266.07
+          ]
+        },
+        "quantity": {
+          "page": 1,
+          "bbox": [
+            334.44,
+            256.07,
+            340.0,
+            266.07
+          ]
+        },
+        "unit_price": {
+          "page": 1,
+          "bbox": [
+            404.42,
+            256.07,
+            435.0,
+            266.07
+          ]
+        },
+        "amount": {
+          "page": 1,
+          "bbox": [
+            508.356,
+            256.07,
+            547.276,
+            266.07
+          ]
+        }
+      },
+      {
+        "description": {
+          "page": 1,
+          "bbox": [
+            48,
+            276.07,
+            109.14,
+            286.07
+          ]
+        },
+        "quantity": {
+          "page": 1,
+          "bbox": [
+            334.44,
+            276.07,
+            340.0,
+            286.07
+          ]
+        },
+        "unit_price": {
+          "page": 1,
+          "bbox": [
+            415.54,
+            276.07,
+            435.0,
+            286.07
+          ]
+        },
+        "amount": {
+          "page": 1,
+          "bbox": [
+            522.256,
+            276.07,
+            547.276,
+            286.07
+          ]
+        }
+      }
+    ]
+  },
+  "schema_options": {
+    "decimal_comma": true
+  }
+}
