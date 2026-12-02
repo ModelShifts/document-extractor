@@ -8,7 +8,9 @@ from .pdf import document_text, line_text, page_lines
 
 def _page_parts(page: Page, limit: int) -> Iterator[tuple[Page, bool]]:
     header = len(f"[Page {page.number}]\n")
-    budget = max(1, limit - header)
+    budget = limit - header
+    if budget < 1:
+        raise ValueError(f"Window needs room for page {page.number} marker and at least one character")
     words = []
     used = 0
     for line in page_lines(page):

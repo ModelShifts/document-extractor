@@ -106,7 +106,12 @@ class APIVisionOCR:
                 }
             ],
         )
-        return parse_vision_lines(response.choices[0].message.content or "", image.size, page, scale)
+        # The shared OpenAI client applies the configured timeout and retries
+        # to vision calls as well. A clipped transcription is not an empty page.
+        choice = response.choices[0]
+        if choice.finish_reason == "length":
+            raise ValueError(f"OCR on page {page} reached the vision model's output limit")
+        return parse_vision_lines(choice.message.content or "", image.size, page, scale)
 
 
 def parse_vision_lines(content: str, size: tuple[int, int], page: int, scale: float) -> list[Word]:

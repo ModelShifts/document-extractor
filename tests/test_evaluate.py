@@ -40,7 +40,7 @@ def test_metrics_count_nulls_and_duplicate_rows(evaluation):
     rows = annotation["fields"]["line_items"]
     predicted = [rows[1], rows[0], rows[0]]
     cells = [{k: ScalarValue(value=v, status="ungrounded") for k, v in row.items()} for row in predicted]
-    fields = {"due_date": FieldValue(), "line_items": FieldValue(value=predicted, rows=cells)}
+    fields = {"due_date": FieldValue(provided=True), "line_items": FieldValue(value=predicted, rows=cells)}
     result = ExtractionResult(file=annotation["file"], schema="invoice", model="fake", backend="api", fields=fields)
     metrics = evaluation.Metrics()
     metrics.score(annotation, spec, result)
@@ -102,3 +102,50 @@ def test_evaluation_records_all_attempts(evaluation, samples, fake_llm, monkeypa
     assert {"git_sha", "backend", "model", "cpu_count"} <= report["metadata"].keys()
     md = out.with_suffix(".md").read_text()
     assert "no text layer" in md and "Line-item row F1" in md and "| total |" in md
+
+
+def test_locale_runs_and_separate_denominators(evaluation, samples, monkeypatch, tmp_path, fake_llm):
+    from document_extractor import pipeline
+    monkeypatch.setattr(pipeline, "get_llm", lambda _: fake_llm('{"invoice_date":"03/04/2026"}'))
+    for ext in ("truth.json", "pdf"):
+        shutil.copy(samples / f"invoice-us.{ext}", tmp_path)
+    out = tmp_path / "run.json"
+    evaluation.main(["--samples", str(tmp_path), "--out", str(out)])
+    report = json.loads(out.read_text())
+    runs = {a["locale_run"]: a for a in report["attempts"]}
+    assert {k: a["result"]["fields"]["invoice_date"]["value"] for k, a in runs.items()} == {
+        "default": "2026-04-03", "hinted": "2026-03-04"}
+    counts = report["metrics"]
+    assert counts["scalars"]["expected"] == 9 and counts["line_item_cells"]["expected"] == 8
+    assert counts["scalars"]["bbox_coverage"] == 1
+    assert report["metadata"]["run_date"]
+    import build_report
+    target = tmp_path / "offline.html"
+    build_report.main([str(out), "--samples", str(tmp_path), "--out", str(target)])
+    html = target.read_text()
+    for run in ("default", "hinted"):
+        for group in ("Scalar fields", "Line-item cells"):
+            assert f"<td>{run}</td><td>{group}</td>" in html
+
+
+def test_eval_window_override(evaluation, samples, monkeypatch, tmp_path, fake_llm):
+    from document_extractor import pipeline
+    for ext in ("truth.json", "pdf"):
+        shutil.copy(samples / f"invoice-three-page.{ext}", tmp_path)
+    monkeypatch.setattr(pipeline, "get_llm", lambda _: fake_llm('{"total":null}'))
+    out = tmp_path / "small.json"
+    evaluation.main(["--samples", str(tmp_path), "--window-chars", "250", "--out", str(out)])
+    report = json.loads(out.read_text())
+    assert report["metadata"]["window_chars"] == 250
+    assert report["attempts"][0]["result"]["diagnostics"]["windows"] > 1
+
+
+def test_corpus_qa_abstention_and_contradiction(evaluation, samples):
+    cases = json.loads((samples / "qa.json").read_text())
+    q = next(q for q in cases if q["question"].startswith("Were forty"))
+    for answer in ("Forty, not four [1].", "There were not four trays [1]."):
+        assert not evaluation.score_answer(answer, [2], q)["joint_correct"]
+    assert evaluation.score_answer("Four, not forty [1].", [2], q)["joint_correct"]
+    missing = next(q for q in cases if q.get("abstain"))
+    assert evaluation.score_answer("Not found in the document.", [], missing)["joint_correct"]
+    assert not evaluation.score_answer("Not found in the document. [1]", [1], missing)["joint_correct"]

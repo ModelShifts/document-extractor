@@ -76,6 +76,6 @@ def validate(fields: dict[str, FieldValue], decimal_comma: bool = False) -> list
 
     if "currency" in values:
         code = values["currency"]
-        record("currency", ["currency"], None if code is None else str(code) in CURRENCIES,
+        record("currency", ["currency"], None if code is None else str(code).upper() in CURRENCIES,
                "Expected an ISO 4217 alphabetic currency code.")
     return checks

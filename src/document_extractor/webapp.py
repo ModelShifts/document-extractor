@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import os
+from html import escape
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -10,7 +13,9 @@ from PIL import Image, ImageDraw, ImageFont
 from . import __version__
 from .config import Settings
 from .models import Answer, ExtractionResult
-from .pdf import NoTextLayerError, render_page
+from .pdf import EmptyPDFError, PDFInputError, NoTextLayerError, render_page
+from .qa import cited_numbers
+from .schema import load_schema, schema_names, with_locale
 from .pipeline import ResultCache, run_ask, run_extract
 
 import pypdfium2 as pdfium
@@ -49,16 +54,18 @@ def _font(size: int):
     return ImageFont.load_default()
 
 
-def draw_document(path: str | Path, boxes: list[tuple[int, tuple, str, str]]) -> Image.Image:
+def draw_document(path: str | Path, boxes: list[tuple[int, tuple, str, str]],
+                  page_number: int | None = None) -> Image.Image:
     """Render all pages stacked vertically with highlighted boxes.
 
     ``boxes``: (page, bbox in points, label, kind) where kind is ``field`` or ``cite``.
     """
-    n_pages = len(pdfium.PdfDocument(str(path)))
-    pages = [render_page(path, i, RENDER_SCALE).convert("RGBA") for i in range(1, n_pages + 1)]
+    count = page_count(path)
+    numbers = [page_number] if page_number else range(1, count + 1)
+    pages = [render_page(path, i, RENDER_SCALE).convert("RGBA") for i in numbers]
     font = _font(12)
     out_pages = []
-    for i, img in enumerate(pages, start=1):
+    for i, img in zip(numbers, pages):
         overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(overlay)
         mine = [(bbox, label, kind) for page, bbox, label, kind in boxes if page == i]
@@ -112,19 +119,64 @@ def draw_document(path: str | Path, boxes: list[tuple[int, tuple, str, str]]) ->
     return sheet
 
 
+def page_count(path) -> int:
+    try:
+        with pdfium.PdfDocument(str(path)) as pdf:
+            count = len(pdf)
+    except pdfium.PdfiumError as exc:
+        raise PDFInputError(f"{Path(path).name}: unable to render PDF ({exc})") from exc
+    if not count:
+        raise EmptyPDFError(f"{Path(path).name}: zero-page PDF")
+    return count
+
+
+def evidence(result):
+    for name, fv in result.fields.items():
+        yield name, fv
+        for i, row in enumerate(fv.rows or [], 1):
+            for key, cell in row.items():
+                yield f"{name}[{i}].{key}", cell
+
+
 def field_rows(result: ExtractionResult) -> list[list]:
     rows = []
-    for i, (name, fv) in enumerate(result.fields.items(), start=1):
-        value = "" if fv.value is None else (f"{fv.value:,.2f}" if isinstance(fv.value, float) else str(fv.value))
-        rows.append([i, name, value, fv.source.page if fv.source else "", fv.source.text if fv.source else "not found"])
+    for i, (name, cell) in enumerate(evidence(result), 1):
+        value = f"{len(cell.rows)} rows" if getattr(cell, "rows", None) is not None else cell.value
+        rows.append([i, name, value, cell.status, cell.source.page if cell.source else None,
+                     cell.source.text if cell.source else ""])
     return rows
 
 
 def field_boxes(result: ExtractionResult | None) -> list:
-    if result is None:
-        return []
-    return [(fv.source.page, fv.source.bbox, str(i), "field")
-            for i, fv in enumerate(result.fields.values(), start=1) if fv.source]
+    return [(cell.source.page, cell.source.bbox, str(i), "field")
+            for i, (_, cell) in enumerate(evidence(result), 1) if cell.source] if result else []
+
+
+def evidence_html(result):
+    cells = {}
+    fields = []
+    for i, name, value, status, page, text in field_rows(result):
+        value = "—" if value is None else escape(str(value))
+        badge = f"<span class='badge {status}'>{status}</span>"
+        source = f"#{i} · p. {page} · {escape(text)}" if page else "—"
+        if name in result.fields:
+            fields.append(f"<tr><th>{escape(name)}</th><td>{value}</td><td>{badge}</td><td>{source}</td></tr>")
+        else:
+            cells[name] = f"{value}<br>{badge}<br><small>{source}</small>"
+    tables = ["<table><thead><tr><th>Field</th><th>Value</th><th>Status</th><th>Source box</th></tr></thead><tbody>"
+              + "".join(fields) + "</tbody></table>"]
+    for name, field in result.fields.items():
+        if not field.rows:
+            continue
+        keys = list(dict.fromkeys(k for row in field.rows for k in row))
+        head = "".join(f"<th>{escape(k)}</th>" for k in keys)
+        rows = []
+        for i in range(1, len(field.rows) + 1):
+            data = "".join(f"<td>{cells.get(f'{name}[{i}].{k}', '—')}</td>" for k in keys)
+            rows.append(f"<tr><th>{i}</th>{data}</tr>")
+        tables.append(f"<h3>{escape(name.replace('_', ' ').capitalize())}</h3><table><thead><tr><th>Row</th>{head}</tr></thead><tbody>"
+                      + "".join(rows) + "</tbody></table>")
+    return "<div class='evidence'>" + "".join(tables) + "</div>"
 
 
 def cite_boxes(answer: Answer | None) -> list:
@@ -134,12 +186,12 @@ def cite_boxes(answer: Answer | None) -> list:
 
 
 def answer_markdown(answer: Answer) -> str:
-    lines = [f"**{answer.answer}**", ""]
+    lines = [f"**{escape(answer.answer)}**", ""]
     for c in answer.citations:
         snippet = " ".join(c.text.split())
         if len(snippet) > 220:
             snippet = snippet[:217] + "..."
-        lines.append(f"[{c.n}] page {c.page}: {snippet}")
+        lines.append(f"[{c.n}] page {c.page}: {escape(snippet)}")
         lines.append("")
     lines.append(f"<span class='ms-muted'>Retriever: {answer.retriever} · Model: {answer.model}</span>")
     return "\n".join(lines)
@@ -154,118 +206,153 @@ CSS = """
 .ms-header p { margin: 0; color: #4a463f; font-style: italic; }
 .ms-meta { margin-top: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #6b665e; }
 .ms-muted { color: #6b665e; font-size: 12px; }
-.ms-card { background: #fff !important; border: 1px solid #ddd5c6 !important; border-radius: 10px !important; }
-.ms-section-title { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ms-rust); margin: 2px 0; }
-.ms-left { max-height: calc(100vh - 150px); min-height: 560px; overflow-y: auto !important; padding-right: 8px; scroll-behavior: smooth; flex-wrap: nowrap !important; }
-.ms-left > * { flex-shrink: 0 !important; }
-.ms-table * { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif !important; font-size: 12.5px !important; }
-.ms-status, .ms-answer { font-size: 14px; }
-.ms-answer strong { color: var(--ms-ink); }
-.ms-secondary, button.ms-secondary { background: #fff !important; color: var(--ms-rust) !important; border: 1px solid var(--ms-rust) !important; }
-button.primary, .ms-primary button { background: var(--ms-rust) !important; border-color: var(--ms-rust) !important; color: #fff !important; }
+.ms-banner { background:#f5e5cd; color:#53351d; padding:12px 16px; border-left:4px solid #8a3a24 }
+.evidence { overflow:auto; max-height:30rem }
+.evidence table { border-collapse:collapse; width:100%; font:13px system-ui }
+.evidence th,.evidence td { text-align:left; padding:6px; border-bottom:1px solid #ddd5c6 }
+.badge { border-radius:12px; background:#edeae5; padding:2px 7px }
+.verified { background:#d9efdf; color:#245d38 }.ambiguous { background:#fff0c5; color:#6a4a04 }
+.ungrounded { background:#fae0d8; color:#8a3a24 }
 footer { display: none !important; }
 """
+
+
+class DemoResults:
+    """Read and write through the same cache for UI and cache-only requests."""
+
+    def __init__(self, settings: Settings, readonly: bool):
+        self.settings = settings
+        self.readonly = readonly
+        self.cache = ResultCache(settings.cache_dir)
+
+    def lookup(self, path, kind, key, compute):
+        cached = self.cache.get(path, kind, key, self.settings, allow_legacy=False)
+        if cached is not None:
+            return cached, "Precomputed"
+        if self.readonly:
+            cached = self.cache.get(path, kind, key, self.settings)
+            if cached is not None:
+                return cached, "Precomputed (legacy cache)"
+            raise LookupError("No precomputed result for this document and selection.")
+        record = compute()
+        self.cache.put(path, kind, key, self.settings, record)
+        return record, "Computed"
+
+    def extract(self, path, schema_name, order, comma):
+        schema = load_schema(schema_name)
+        effective = with_locale(schema, None if order == "Schema default" else order,
+                                None if comma == "Schema default" else comma == "Comma")
+        key = schema_name
+        if (effective.date_order, effective.decimal_comma) != (schema.date_order, schema.decimal_comma):
+            key = f"{key}|{effective.date_order}|decimal_comma={effective.decimal_comma}"
+        data, note = self.lookup(path, "extract", key,
+                                 lambda: run_extract(path, effective, self.settings).to_json_dict())
+        return ExtractionResult.model_validate(data), note
+
+    def ask(self, path, question):
+        data, _ = self.lookup(path, "ask", question, lambda: run_ask(path, question, self.settings).model_dump())
+        answer = Answer.model_validate(data)
+        passages = {c.n: c for c in answer.citations}
+        cited = cited_numbers(answer.answer, set(passages))
+        if not cited or answer.answer.lower().startswith("not found"):
+            return answer.model_copy(update={"answer": "Not found in the document.", "citations": []})
+        return answer.model_copy(update={"citations": [passages[n] for n in cited]})
 
 
 def build_app(settings: Settings | None = None):
     import gradio as gr
 
     settings = settings or Settings.from_env()
-    cache = ResultCache(settings.cache_dir)
-    samples = list_samples()
-
-    def pick_sample(name):
-        if not name:
-            return gr.update()  # dropdown cleared after an upload: keep the uploaded file
-        return str(samples_dir() / name)
-
-    def pick_upload(file):
-        return (file if isinstance(file, str) else getattr(file, "name", None)), gr.update(value=None)
+    readonly = os.environ.get("MS_DEMO_PRECOMPUTED") == "1"
+    service = DemoResults(settings, readonly)
+    samples, schemas = list_samples(), schema_names()
+    initial = "Choose a sample." if readonly else "Choose a sample or upload a PDF."
 
     def preview(path):
-        if not path:
-            return None, gr.update(), [], "Pick a synthetic sample or upload a PDF.", None, ""
-        return (draw_document(path, []), guess_schema(path), [],
-                f"Loaded **{Path(path).name}**. Choose a schema and press **Extract fields**.", None, "")
+        count, image, status, name = 0, None, initial, gr.skip()
+        if path:
+            try:
+                count = page_count(path)
+                image = draw_document(path, [], 1)
+                name = guess_schema(path)
+                name = name if name in schemas else schemas[0]
+                status = f"Loaded {Path(path).name}."
+            except (PDFInputError, OSError) as exc:
+                status = str(exc)
+        return (path if count else None, image, gr.update(choices=list(range(1, count + 1)), value=1 if count else None),
+                name, "", status, None, "", "", "", None)
 
-    def do_extract(path, schema):
+    def view(path, number, record, citations):
+        if not path or not number:
+            return None
+        r = ExtractionResult.model_validate(record) if record else None
+        a = Answer.model_validate(citations) if citations else None
+        return draw_document(path, field_boxes(r) + cite_boxes(a), int(number))
+
+    def do_extract(path, schema_name, order, comma, number):
         if not path:
-            return [], None, "Pick a sample or upload a PDF first.", None, ""
-        cached = cache.get(path, "extract", schema, settings)
+            return "", None, initial, None, "", "", "", None
         try:
-            if cached:
-                result = ExtractionResult.model_validate(cached)
-                note = f"Loaded a saved result for this file, computed earlier by `{result.model}`."
-            else:
-                result = run_extract(path, schema, settings)
-                cache.put(path, "extract", schema, settings, result.to_json_dict())
-                note = f"Extracted with `{result.model}` ({settings.backend} backend)."
-        except NoTextLayerError as exc:
-            return [], draw_document(path, []), f"⚠️ {exc}", None, ""
-        found = sum(1 for f in result.fields.values() if f.value is not None)
-        linked = sum(1 for f in result.fields.values() if f.source is not None)
-        status = f"{note} {found} of {len(result.fields)} fields found, {linked} linked to a source box."
-        return field_rows(result), draw_document(path, field_boxes(result)), status, result.to_json_dict(), ""
+            r, note = service.extract(path, schema_name, order, comma)
+        except (LookupError, NoTextLayerError, PDFInputError) as exc:
+            return "", view(path, number, None, None), str(exc), None, "", "", "", None
+        data = r.to_json_dict()
+        # A browser-local download also works when the result cache is read-only.
+        payload = base64.b64encode(json.dumps(data, indent=2, ensure_ascii=False).encode()).decode()
+        download = f'<a download="extraction.json" href="data:application/json;base64,{payload}">Download JSON</a>'
+        diagnostics = json.dumps(data["diagnostics"], ensure_ascii=False, indent=2)
+        issues = "".join(f"<li>{escape(', '.join(i.fields))} · {escape(i.message)}</li>" for i in r.issues)
+        detail = (f"<b>Validation issues ({len(r.issues)})</b><ul>{issues}</ul>"
+                  f"<details><summary>Extraction diagnostics</summary><pre>{escape(diagnostics)}</pre></details>")
+        return (evidence_html(r), view(path, number, data, None), f"{note} · {r.backend} / {r.model}",
+                data, detail, download, "", None)
 
-    def do_ask(path, question, result_json):
+    def do_ask(path, question, record, number):
         if not path or not question.strip():
-            return "Pick a document and type a question first.", gr.update()
-        result = ExtractionResult.model_validate(result_json) if result_json else None
-        cached = cache.get(path, "ask", question.strip(), settings)
+            return "Choose a document and enter a question.", view(path, number, record, None), None
         try:
-            if cached:
-                answer = Answer.model_validate(cached)
-            else:
-                answer = run_ask(path, question.strip(), settings)
-                cache.put(path, "ask", question.strip(), settings, answer.model_dump())
-        except NoTextLayerError as exc:
-            return f"⚠️ {exc}", gr.update()
-        return answer_markdown(answer), draw_document(path, field_boxes(result) + cite_boxes(answer))
+            a = service.ask(path, question.strip())
+        except (LookupError, NoTextLayerError, PDFInputError) as exc:
+            return str(exc), view(path, number, record, None), None
+        return answer_markdown(a), view(path, number, record, a.model_dump()), a.model_dump()
 
-    with gr.Blocks(title="document-extractor · Modelshifts") as demo:
-        gr.HTML(
-            "<div class='ms-header'><div class='ms-brand'>MODELSHIFTS</div><h1>document-extractor</h1>"
-            "<p>Turn PDF invoices and contracts into structured fields, each linked to its source.</p>"
-            f"<div class='ms-meta'>backend: {settings.backend} · model: {settings.model_name} · "
-            f"v{__version__}</div></div>"
-        )
-        current = gr.State(None)
-        result_state = gr.State(None)
+    with gr.Blocks(title="Document extractor · Modelshifts", analytics_enabled=False) as demo:
+        gr.HTML("<header class='ms-header'><div class='ms-brand'>MODELSHIFTS</div>"
+                "<h1>Document extractor</h1><p>Inspect extracted fields and their printed sources.</p>"
+                f"<div class='ms-meta'>{escape(settings.backend)} / {escape(settings.model_name)} · "
+                f"v{__version__}</div></header>")
+        if readonly:
+            gr.HTML("<aside class='ms-banner'><b>PRECOMPUTED</b> · Read-only sample results. Model loading is disabled.</aside>")
+        current, result_state, citation_state = gr.State(None), gr.State(None), gr.State(None)
         with gr.Row(equal_height=False):
-            with gr.Column(scale=4, min_width=400, elem_classes="ms-left", elem_id="ms-left"):
-                gr.HTML("<div class='ms-section-title'>1 · Document</div>")
-                with gr.Row(equal_height=True):
-                    sample = gr.Dropdown(samples, value=None, label="Synthetic sample", interactive=True, scale=3)
-                    upload = gr.UploadButton("Upload PDF", file_types=[".pdf"], type="filepath", scale=1,
-                                             elem_classes="ms-secondary")
-                schema = gr.Radio(["invoice", "contract"], value="invoice", label="Schema")
-                extract_btn = gr.Button("Extract fields", variant="primary", elem_classes="ms-primary")
-                status = gr.Markdown("Pick a synthetic sample or upload a PDF.", elem_classes="ms-status")
-                gr.HTML("<div class='ms-section-title'>2 · Fields</div>")
-                table = gr.Dataframe(headers=["#", "Field", "Value", "Pg", "Source text"],
-                                     datatype=["number", "str", "str", "str", "str"], interactive=False,
-                                     wrap=True, column_widths=["6%", "27%", "26%", "7%", "34%"],
-                                     elem_classes="ms-table")
-                gr.HTML("<div class='ms-section-title'>3 · Ask the document</div>")
-                with gr.Row(equal_height=True):
-                    question = gr.Textbox(placeholder="e.g. When is payment due?", show_label=False, scale=4,
-                                          container=False)
-                    ask_btn = gr.Button("Ask", scale=1, elem_classes="ms-secondary")
-                answer = gr.Markdown("", elem_classes="ms-answer")
-            with gr.Column(scale=6, min_width=480):
-                gr.HTML("<div class='ms-section-title'>Page view · numbered boxes are field sources, "
-                        "amber boxes are cited passages</div>")
-                page = gr.Image(type="pil", show_label=False, height=720, interactive=False,
-                                elem_classes="ms-card", buttons=["fullscreen", "download"])
-        gr.HTML("<p class='ms-muted'>All sample documents are synthetic. Uploaded files stay on the machine running "
-                "this demo.</p>")
-
-        outs = [page, schema, table, status, result_state, answer]
-        sample.change(pick_sample, [sample], [current]).then(preview, [current], outs)
-        upload.upload(pick_upload, [upload], [current, sample]).then(preview, [current], outs)
-        extract_btn.click(do_extract, [current, schema], [table, page, status, result_state, answer])
-        ask_btn.click(do_ask, [current, question, result_state], [answer, page])
-        question.submit(do_ask, [current, question, result_state], [answer, page])
+            with gr.Column(scale=5, min_width=340):
+                with gr.Row():
+                    sample = gr.Dropdown(samples, value=None, label="Sample PDF", interactive=True)
+                    upload = gr.File(label="Upload PDF", file_types=[".pdf"], type="filepath", visible=not readonly)
+                with gr.Row():
+                    schema = gr.Dropdown(schemas, value="invoice" if "invoice" in schemas else schemas[0],
+                                         label="Schema", interactive=True)
+                    order = gr.Dropdown(["Schema default", "DMY", "MDY"], value="Schema default", label="Date order")
+                    comma = gr.Dropdown(["Schema default", "Comma", "Point"], value="Schema default", label="Decimal mark")
+                extract_btn = gr.Button("Load fields" if readonly else "Extract fields", variant="primary")
+                status = gr.Markdown(initial)
+                table, diagnostics, download = gr.HTML(), gr.HTML(), gr.HTML()
+                question = gr.Textbox(label="Ask the document", placeholder="When is payment due?")
+                ask_btn = gr.Button("Load answer" if readonly else "Ask")
+                answer = gr.Markdown()
+            with gr.Column(scale=6, min_width=360):
+                number = gr.Dropdown([], value=None, label="Page", interactive=True)
+                page = gr.Image(type="pil", label="Field and citation boxes", height=720, interactive=False)
+        outputs = [current, page, number, schema, table, status, result_state, diagnostics, download, answer, citation_state]
+        sample.input(lambda name: (*preview(str(samples_dir() / name) if name in samples else None), None),
+                     sample, [*outputs, upload])
+        if not readonly:
+            upload.upload(lambda path: (*preview(path), None), upload, [*outputs, sample])
+        extract_btn.click(do_extract, [current, schema, order, comma, number],
+                          [table, page, status, result_state, diagnostics, download, answer, citation_state])
+        for event in (ask_btn.click, question.submit):
+            event(do_ask, [current, question, result_state, number], [answer, page, citation_state])
+        number.input(view, [current, number, result_state, citation_state], page)
     return demo
 
 

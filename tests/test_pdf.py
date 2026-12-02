@@ -62,3 +62,29 @@ def test_noisy_scan_truth_follows_rotated_ink(samples):
         assert box["page"] == 1
         crop = image.crop(tuple(round(pt * 2) for pt in box["bbox"]))
         assert sum(crop.histogram()[:120]) > crop.width * crop.height * 0.035
+
+
+def test_text_truth_boxes_match_printed_words(samples):
+    import json
+    from document_extractor.metrics import iou
+    for path in samples.glob("*.truth.json"):
+        truth = json.loads(path.read_text())
+        if not truth.get("locations"):
+            continue
+        try:
+            doc = load_pdf(samples / truth["file"])
+        except NoTextLayerError:
+            continue
+        locations = []
+        for loc in truth["locations"].values():
+            if isinstance(loc, list):
+                locations.extend(box for row in loc for box in row.values() if box)
+            elif loc:
+                locations.append(loc)
+        for loc in locations:
+            x0, y0, x1, y1 = loc["bbox"]
+            words = [w.bbox for w in doc.pages[loc["page"] - 1].words
+                     if x0 <= (w.bbox[0] + w.bbox[2]) / 2 <= x1 and y0 <= (w.bbox[1] + w.bbox[3]) / 2 <= y1]
+            assert words, (path.name, loc)
+            bounds = [fn(b[i] for b in words) for i, fn in enumerate((min, min, max, max))]
+            assert iou(bounds, loc["bbox"]) >= 0.9, (path.name, loc)

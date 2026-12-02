@@ -35,6 +35,7 @@ def _cells(raw: dict, spec: FieldSpec, schema: Schema, region: SpanIndex,
         else:
             scope = SpanIndex([columns[item.name]]) if item.name in columns else region
             cells[item.name] = ground_scalar(raw.get(item.name), item, schema, scope)
+        cells[item.name].provided = item.name in raw
     return cells
 
 
@@ -68,7 +69,27 @@ def ground_row(raw: dict, spec: FieldSpec, schema: Schema, index: SpanIndex) -> 
 
 
 def array_value(rows: list[dict[str, ScalarValue]]) -> FieldValue:
-    statuses = {cell.status for row in rows for cell in row.values() if cell.status != "missing"}
-    status = next((s for s in ("ungrounded", "ambiguous") if s in statuses), "verified")
+    # A model can copy the same row twice or repeat a previous window. Keep
+    # distinct printed occurrences, preferring grounded rows to unsupported copies.
+    groups = {}
+    for i, row in enumerate(rows):
+        values = tuple((k, v.value, v.raw if v.value is None else None) for k, v in row.items())
+        evidence = tuple((k, v.source.page, v.source.bbox) for k, v in row.items() if v.source)
+        groups.setdefault(values, []).append((i, evidence, row))
+    unique = []
+    for copies in groups.values():
+        grounded = [entry for entry in copies if entry[1]]
+        if grounded:
+            seen = set()
+            for entry in grounded:
+                if entry[1] not in seen:
+                    unique.append(entry)
+                    seen.add(entry[1])
+        else:
+            multiplicity = max((cell.candidates for _, _, row in copies for cell in row.values()), default=0)
+            unique.extend(copies[:max(1, multiplicity)])
+    rows = [row for _, _, row in sorted(unique, key=lambda entry: entry[0])]
+    statuses = {cell.status for row in rows for cell in row.values()}
+    status = next((s for s in ("ungrounded", "ambiguous", "missing") if s in statuses), "verified")
     values = [{k: v.value for k, v in row.items()} for row in rows]
-    return FieldValue(value=values, rows=rows, status=status if statuses else "missing")
+    return FieldValue(value=values, rows=rows, status=status if statuses else "missing", provided=True)

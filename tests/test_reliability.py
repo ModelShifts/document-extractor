@@ -36,7 +36,7 @@ def test_status_and_label_ranking(fake_llm):
     assert subtotal.status == "missing" and subtotal.match_score is None
 
 
-@pytest.mark.parametrize("bad", ["oops", '[{"total":2}]', '{"total":[2]}', '{"line_items":[2]}', '{"line_items":[{"amount":[2]}]}'])
+@pytest.mark.parametrize("bad", ["oops", '[{"total":2}]', '{"total":[2]}', '{"line_items":[2]}', '{"line_items":[{}]}', '{"line_items":[{"amount":[2]}]}'])
 def test_one_repair_then_explicit_failure(samples, fake_llm, bad):
     doc = load_pdf(samples / "invoice-credit.pdf")
     llm = fake_llm([bad, '{"total":"-148.50"}'])
@@ -68,6 +68,8 @@ def test_api_json_mode_and_fallback(unsupported):
         assert chat.complete_json([{"role": "user", "content": "give JSON"}]) == "{}"
         assert calls[0]["response_format"] == {"type": "json_object"}
         assert len(calls) == 1 + unsupported
+        chat.complete_json([])
+        assert len(calls) == 2 + unsupported
         if unsupported:
             assert "response_format" not in calls[-1]
         chat.complete([{"role": "user", "content": "question"}])
@@ -115,7 +117,7 @@ def test_page_windows_merge_late_total_and_rows(samples, fake_llm, monkeypatch):
 def test_oversized_page_and_truncation(fake_llm, monkeypatch):
     doc = Document(path="dense.pdf", pages=[page(1, "a" * 100, "marker end", "final section")])
     monkeypatch.setattr(extraction, "MAX_DOC_CHARS", 27)
-    llm = fake_llm("{}")
+    llm = fake_llm('{"marker":null}')
     result = extract(doc, Schema("small", "", [FieldSpec("marker", "string", "")]), llm)
     assert result.diagnostics.truncated and result.diagnostics.windows > 1
     prompts = [messages[-1]["content"].split("<<<\n")[1].split("\n>>>")[0] for messages in llm.prompts]
@@ -154,3 +156,34 @@ def test_window_tie_across_pages_has_no_source(fake_llm, monkeypatch):
             assert field.status == "ambiguous" and field.candidates == 2 and not field.source
         else:
             assert field.source.page == 1  # the second reply lacks local evidence
+
+
+@pytest.mark.parametrize("always_short", [False, True])
+def test_length_retry_increases_budget(samples, always_short):
+    calls = []
+    def respond(request):
+        calls.append(json.loads(request.content))
+        reason = "length" if len(calls) == 1 or always_short else "stop"
+        return httpx.Response(200, json={"choices": [{"finish_reason": reason, "message": {
+            "role": "assistant", "content": '{"total":10}'}}]})
+    chat = APIChat(Settings(model="mock", api_base="https://unused.invalid/v1", max_new_tokens=64))
+    with OpenAI(api_key="fake", http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
+        chat.client = client
+        r = extract(load_pdf(samples / "invoice-credit.pdf"), load_schema("invoice"), chat)
+    assert [c["max_tokens"] for c in calls] == [64, 128]
+    assert r.diagnostics.parse_error == always_short and r.diagnostics.output_length
+
+
+def test_configured_http_limits(monkeypatch):
+    monkeypatch.setenv("MS_HTTP_TIMEOUT", "48")
+    monkeypatch.setenv("MS_HTTP_RETRIES", "1")
+    client = APIChat(Settings.from_env()).client
+    assert client.timeout == 48 and client.max_retries == 1
+
+
+def test_json_chatter_and_nested_object_boundaries():
+    from document_extractor.llm import parse_json_object
+    assert parse_json_object('In passage [1], the answer is {"id":"```"}') == {"id": "```"}
+    for bad in ('[{"id":"inside"}]', '[{"id":"inside"}'):
+        with pytest.raises(ValueError):
+            parse_json_object(bad)

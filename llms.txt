@@ -1,0 +1,22 @@
+# document-extractor
+
+> ModelShifts showcase for extracting typed invoice and contract fields from PDFs, grounding values and line-item cells to page evidence, validating the results and answering questions with citations.
+
+## Documentation
+
+- [README](README.md) — installation, backends, CLI, evaluation and limitations.
+- [Design](docs/design.md) — grounding statuses, windows, repair, validation and scoring.
+- [Extraction result schema](docs/output-schema.json) — machine-readable JSON Schema.
+- [Invoice schema](schemas/invoice.yaml) and [contract schema](schemas/contract.yaml) — bundled field definitions.
+- [Configuration](.env.example) — environment settings.
+- [CPU Space setup](docs/huggingface-space.md) — optional precomputed demo.
+
+## Evaluation
+
+- [Evaluator](scripts/evaluate.py) — saves attempts, outputs, provenance, metrics and Q&A.
+- [Offline report builder](scripts/build_report.py) — turns saved evaluations and sample PDFs into standalone HTML.
+- Measured results: see eval/*.md
+
+## License
+
+MIT © Modelshifts Technology Pte. Ltd. [License](LICENSE)

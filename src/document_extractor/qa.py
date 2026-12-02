@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .llm import LLM
+from .llm import LLM, OutputLengthError
 from .models import Answer, Citation, Document
 from .retrieval import Passage, Retriever, chunk
 
@@ -48,18 +48,26 @@ def _repair_citations(reply: str, passages: list[Passage], cited: list[int]) -> 
     return fixed, moved
 
 
+def cited_numbers(reply: str, allowed: set[int]) -> list[int]:
+    """Accept only explicit passage markers, preserving first-citation order."""
+    markers = re.findall(r"\[([^\]]*)\]", reply)
+    if any(not re.fullmatch(r"[0-9]{1,9}", marker) for marker in markers):
+        return []
+    numbers = list(dict.fromkeys(int(marker) for marker in markers))
+    return numbers if allowed.issuperset(numbers) else []
+
+
 def ask(doc: Document, question: str, llm: LLM, retriever: Retriever, k: int = 4, backend: str = "") -> Answer:
     passages = retriever.search(question, chunk(doc), k)
-    reply = llm.complete(build_prompt(question, passages), max_new_tokens=200).strip()
+    try:
+        reply = llm.complete(build_prompt(question, passages), max_new_tokens=200).strip()
+    except OutputLengthError:
+        reply = "Not found in the document."
     if reply.lower().startswith("not found"):
         reply = "Not found in the document."
-    cited = []
-    for n in re.findall(r"\[(\d+)\]", reply):
-        i = int(n)
-        if 1 <= i <= len(passages) and i not in cited:
-            cited.append(i)
-    if not cited and passages and not reply.lower().startswith("not found"):
-        cited = [1]  # model forgot to cite: point at the top-ranked passage
+    cited = cited_numbers(reply, set(range(1, len(passages) + 1)))
+    if not cited:
+        reply, cited = "Not found in the document.", []
     cited, moved = _repair_citations(reply, passages, cited)
     if moved:  # keep the numbers in the answer text in step with the citations
         reply = re.sub(r"\[(\d+)\]", lambda m: f"[{moved.get(int(m.group(1)), int(m.group(1)))}]", reply)

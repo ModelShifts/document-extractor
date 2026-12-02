@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -63,6 +63,16 @@ def resolve_schema_path(name_or_path: str | Path) -> Path:
         if candidate.exists():
             return candidate
     raise FileNotFoundError(f"schema not found: {name_or_path}")
+
+
+def schema_names() -> list[str]:
+    return sorted({p.stem for folder in (Path("schemas"), REPO_SCHEMAS, PACKAGE_SCHEMAS)
+                   for p in folder.glob("*.yaml")})
+
+
+def with_locale(schema: Schema, date_order: DateOrder | None = None, decimal_comma: bool | None = None) -> Schema:
+    return replace(schema, date_order=date_order or schema.date_order,
+                   decimal_comma=schema.decimal_comma if decimal_comma is None else decimal_comma)
 
 
 def load_schema(name_or_path: str | Path) -> Schema:
@@ -115,8 +125,6 @@ def parse_date(text: str, date_order: DateOrder = "DMY") -> str | None:
         d, mo, y = map(int, m.groups())
         if date_order == "MDY":
             d, mo = mo, d
-        if mo > 12 and d <= 12:
-            d, mo = mo, d
     elif m := re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\s+(\d{4})\b", s):
         d, mon, y = int(m.group(1)), m.group(2), int(m.group(3))
         if mon not in MONTHS:
@@ -137,14 +145,33 @@ def parse_date(text: str, date_order: DateOrder = "DMY") -> str | None:
 
 def parse_decimal(text: str, decimal_comma: bool = False) -> Decimal | None:
     """Read a printed amount without rounding through binary floating point."""
-    s = re.sub(r"[^\d,.\-]", "", str(text))
-    if not re.search(r"\d", s):
+    s = str(text).strip().replace("−", "-")
+    # Only accept a complete amount. In particular, never join neighbouring
+    # table cells or silently discard a sign when comparing source evidence.
+    money = r"(?:[A-Za-z]{3}|[A-Za-z]{1,3}\$|Rs\.|Fr\.|[$€£¥₹])"
+    s = re.sub(rf"^{money}\s*|\s*{money}$", "", s).strip()
+    negative = s.startswith("(") and s.endswith(")")
+    if negative:
+        s = s[1:-1].strip()
+    if s.endswith("-"):
+        negative, s = True, s[:-1].strip()
+    sign = ""
+    if s.startswith(("-", "+")):
+        sign, s = s[0], s[1:].strip()
+    s = re.sub(rf"^{money}\s*|\s*{money}$", "", s)
+    if re.fullmatch(r"\d{1,3}(?:[ \u00a0\u202f'’]\d{3})+(?:[.,]\d+)?", s):
+        s = re.sub(r"[ \u00a0\u202f'’]", "", s)
+    if not re.fullmatch(r"(?:\d[\d,.]*|[.,]\d+)", s):
         return None
+    if negative or sign == "-":
+        s = "-" + s
     if "," in s and "." in s:
         if s.rfind(",") > s.rfind("."):  # 1.234,56
             s = s.replace(".", "").replace(",", ".")
         else:  # 1,234.56
             s = s.replace(",", "")
+    elif re.fullmatch(r"-?\d{1,3}(?:,\d{3}){2,}", s):
+        s = s.replace(",", "")
     elif decimal_comma and "," in s:
         s = s.replace(",", ".")
     elif decimal_comma and re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s):
@@ -170,11 +197,9 @@ def parse_integer(text: str, decimal_comma: bool = False) -> int | None:
     s = str(text).lower()
     if m := re.search(r"\(\s*(\d+)\s*\)", s):
         return int(m.group(1))
-    if decimal_comma and (m := re.search(r"-?\d[\d.,]*", s)):
-        number = parse_number(m.group(), decimal_comma=True)
-        return int(number) if number is not None and number.is_integer() else None
-    if m := re.search(r"-?\d[\d,]*", s):
-        return int(m.group(0).replace(",", ""))
+    if m := re.search(r"[−-]?\d[\d.,]*", s):
+        number = parse_decimal(m.group(), decimal_comma)
+        return int(number) if number is not None and number == number.to_integral_value() else None
     for word, n in sorted(WORD_NUMBERS.items(), key=lambda kv: -len(kv[0])):
         if re.search(rf"\b{word}\b", s):
             return n

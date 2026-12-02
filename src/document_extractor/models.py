@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 BBox = tuple[float, float, float, float]  # x0, top, x1, bottom in PDF points, origin top-left
 
@@ -38,16 +38,30 @@ class Source(BaseModel):
     text: str
 
 
+Scalar = str | int | float | None
+
+
 class ScalarValue(BaseModel):
-    value: Any = None
+    value: Scalar = None
     raw: str | None = None  # the text the model returned before type conversion
     source: Source | None = None
     status: Literal["verified", "ambiguous", "ungrounded", "missing"] = "missing"
     match_score: float | None = None
     candidates: int = 0
+    # None means an older result did not record the distinction.
+    provided: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_status(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "status" not in data:
+            status = "verified" if data.get("source") else "missing" if data.get("value") is None else "ungrounded"
+            return {**data, "status": status}
+        return data
 
 
 class FieldValue(ScalarValue):
+    value: Scalar | list[dict[str, Scalar]] = None
     rows: list[dict[str, ScalarValue]] | None = None
 
 
@@ -63,6 +77,8 @@ class Diagnostics(BaseModel):
     truncated: bool = False
     repaired: bool = False
     parse_error: bool = False
+    window_conflicts: dict[str, list[Scalar]] = Field(default_factory=dict)
+    output_length: bool = False
     failed_windows: list[list[int]] = Field(default_factory=list)
 
 

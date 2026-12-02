@@ -2,19 +2,54 @@
   {
     "file": "invoice-three-page.pdf",
     "question": "How many storage trays were invoiced?",
-    "answers": ["4", "four"],
-    "page": 2
+    "answers": [
+      "4",
+      "four"
+    ],
+    "page": 2,
+    "reject_answers": [
+      "not four",
+      "not 4",
+      "no trays"
+    ]
   },
   {
     "file": "invoice-three-page.pdf",
     "question": "What is the signed amount of the volume allowance?",
-    "answers": ["-100.00", "-100"],
+    "answers": [
+      "-100.00",
+      "-100"
+    ],
     "page": 3
   },
   {
     "file": "contract-supply.pdf",
     "question": "Which jurisdiction's laws govern the agreement?",
-    "answers": ["England and Wales"],
+    "answers": [
+      "England and Wales"
+    ],
     "page": 1
+  },
+  {
+    "file": "invoice-credit.pdf",
+    "question": "What due date is printed on the credit note?",
+    "answers": [],
+    "page": null,
+    "abstain": true
+  },
+  {
+    "file": "invoice-three-page.pdf",
+    "question": "Were forty storage trays invoiced? Give the printed quantity.",
+    "answers": [
+      "four",
+      "4"
+    ],
+    "reject_answers": [
+      "forty",
+      "40",
+      "not four",
+      "not 4"
+    ],
+    "page": 2
   }
 ]

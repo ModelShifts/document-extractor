@@ -83,7 +83,7 @@ def test_cli_batch_csv_and_json(samples, monkeypatch, tmp_path):
     assert "no text layer" in by_file["invoice-acme-scanned.pdf"]["error"]  # api backend without a vision model
     out_json = tmp_path / "results.json"
     assert cli.main(["batch", str(folder), "--schema", "invoice", "--out", str(out_json)]) == 0
-    assert len(json.loads(out_json.read_text())) == 2
+    assert len(json.loads(out_json.read_text())) == 3
 
 
 def test_cli_bad_backend(monkeypatch, capsys, samples):

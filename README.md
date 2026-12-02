@@ -1,58 +1,49 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="document-extractor" width="100%">
-</p>
+**document-extractor** converts PDF invoices and contracts into schema-defined JSON using a local Hugging Face model or an OpenAI-compatible endpoint. It links extracted fields and invoice cells to printed words, flags ambiguous matches and validation issues, and answers questions with cited passages. The ModelShifts showcase includes deterministic synthetic PDFs, a Gradio evidence viewer, and a generator for offline reports from saved evaluations.
 
-<p align="center"><em>Turn PDF invoices and contracts into structured fields, each linked to its source.</em></p>
-
+<p align="center"><img src="assets/banner.svg" alt="document-extractor" width="100%"></p>
 <p align="center">
-  <img alt="Status: v1" src="https://img.shields.io/badge/status-v1-8a3a24?style=flat-square">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-1c1a17?style=flat-square">
+  <img alt="Status · Round 2" src="https://img.shields.io/badge/status-round%202-8a3a24?style=flat-square">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1c1a17?style=flat-square">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1c1a17?style=flat-square">
-  <img alt="Backends: API or Hugging Face" src="https://img.shields.io/badge/backends-API%20%7C%20Hugging%20Face-1c1a17?style=flat-square">
 </p>
-
----
 
 ## Features
 
-- **Field extraction to JSON**: define the fields you want (invoice number, totals, parties, dates) and get typed JSON back.
-- **Source citation per value**: a unique match carries its page, bounding box and printed text. Equally ranked matches are marked ambiguous.
-- **Q&A over the document (RAG)**: ask a question and get an answer grounded in cited passages.
-- **Batch mode**: point it at a folder and get one CSV or JSON file per run.
-- **Web demo**: pick a sample or upload a PDF, see fields highlighted on the page.
+- Extract typed scalar fields and invoice rows. Each field or cell records the model's spelling, its typed value, grounding status and any source box.
+- Check invoice arithmetic, row extensions, date order and currency codes. Failed checks appear in the result alongside the original values.
+- Retrieve passages from a single document and ask for a cited answer. Missing or invalid citation numbers trigger abstention.
+- Process a folder as CSV, JSON or JSON Lines with an outcome per input.
+- Inspect page images, cell evidence, diagnostics and JSON downloads in Gradio. A read-only mode serves precomputed results on CPU.
+- Open a generated HTML evaluation report directly in a browser, including its images and overlays, offline.
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Web demo: a synthetic invoice is selected, the extracted fields appear with their source boxes on the page, and a question is answered with a cited passage" width="100%">
+  <img src="assets/demo.gif" alt="v1 web demo recording: a synthetic invoice is selected, extracted fields appear with source boxes, and a question is answered with a cited passage" width="100%">
 </p>
-<p align="center"><sub>Web demo on a synthetic invoice (<a href="assets/demo.mp4">MP4</a>). Results in the recording were computed earlier by Qwen2.5-1.5B-Instruct on CPU and loaded from the demo's result cache.</sub></p>
+<p align="center"><sub>Recording of the earlier v1 interface (<a href="assets/demo.mp4">MP4</a>), computed with Qwen2.5-1.5B-Instruct on CPU. The current demo adds status badges, line items, diagnostics and JSON download; it has not been re-recorded.</sub></p>
 
 ## Architecture
 
 ```mermaid
-%%{init: {"theme":"base","flowchart":{"curve":"basis","wrappingWidth":260},"themeVariables":{"fontFamily":"Georgia, Times New Roman, serif","fontSize":"14px","primaryColor":"#f3efe6","primaryTextColor":"#1c1a17","primaryBorderColor":"#1c1a17","lineColor":"#1c1a17","clusterBkg":"#faf7f0","clusterBorder":"#8a3a24","titleColor":"#8a3a24","edgeLabelBackground":"#f3efe6"}}}%%
-flowchart TB
-  P["PDF / scan"]:::ink --> L["Layout and OCR<br/>pages, blocks, boxes"]:::ink
-  L --> X["Field extractor<br/>schema to JSON"]:::ink
-  L --> C["Chunk and embed"]:::ink
-  C --> Q["Q&A (RAG)<br/>retrieve, answer, cite"]:::ink
-  X --> G["Grounding<br/>match each value to page words"]:::ink
-  G --> O["JSON + source links<br/>page, box, snippet"]:::ink
-  Q --> O
-  subgraph BK["Backend · pick one"]
-    direction LR
-    BKA["<b>(a) Your API key</b><br/>OpenAI-compatible<br/>LLM + embeddings"]:::rust
-    BKH["<b>(b) Hugging Face</b><br/>Qwen2.5-7B-Instruct<br/>bge-m3 · Florence-2"]:::rust
-  end
-  BK -.-> X
-  BK -.-> Q
-  BK -.-> C
-
-  classDef cl fill:#faf7f0,stroke:#8a3a24,stroke-dasharray:4 3,color:#8a3a24;
-  classDef ink fill:#f3efe6,stroke:#1c1a17,color:#1c1a17,stroke-width:1px;
-  classDef rust fill:#f3efe6,stroke:#8a3a24,color:#8a3a24,stroke-width:1.5px;
+flowchart LR
+  PDF[PDF] --> Words[Page words and boxes]
+  PDF --> OCR[OCR for image pages] --> Words
+  Words --> Windows[Page and line windows]
+  Schema[YAML schema and locale] --> Extract[Extract JSON with bounded retry]
+  Windows --> Extract
+  Extract --> Scalars[Ground scalar fields]
+  Extract --> Rows[Anchor line items and ground cells]
+  Scalars --> Merge[Merge evidence across windows]
+  Rows --> Merge
+  Merge --> Validate[Arithmetic, dates and currency]
+  Validate --> Result[Extraction JSON]
+  Words --> Retrieve[Retrieve passages]
+  Retrieve --> Answer[Cited answer or abstention]
+  Result --> Eval[Evaluate against truth]
+  Answer --> Eval
+  Eval --> Report[Offline HTML report]
 ```
 
-### Two interchangeable backends
+## Two interchangeable backends
 
 Pick one with `MS_BACKEND` in `.env`. The rest of the pipeline does not change.
 
@@ -77,33 +68,20 @@ On a machine without a GPU, set `MS_HF_MODEL=Qwen/Qwen2.5-1.5B-Instruct`. The 7B
 
 ## Quickstart
 
-Python 3.11 or newer.
+Use Python 3.11 or later. For the API backend and interactive demo, install the following extras from the checkout.
 
 ```bash
-git clone https://github.com/ModelShifts/document-extractor
-cd document-extractor
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[hf,demo]"      # open models; use ".[api,demo]" for the API backend
-cp .env.example .env              # choose a backend and models
+python -m venv .venv
+source .venv/bin/activate
+pip install -e '.[api,demo]'
+cp .env.example .env
 ```
 
-On a CPU-only machine, install the CPU build of PyTorch first (`pip install torch --index-url https://download.pytorch.org/whl/cpu`) and set `MS_HF_MODEL=Qwen/Qwen2.5-1.5B-Instruct` in `.env`. Models download from Hugging Face on first use.
+Set `MS_BACKEND=api`, `MS_API_BASE` (the endpoint's v1 URL), and `MS_MODEL`. Set `MS_API_KEY` when the endpoint requires it. `MS_VISION_MODEL` enables scan OCR on the same endpoint. With the default retriever setting, Q&A uses BM25 unless `MS_EMBED_MODEL` is configured.
 
-```bash
-# fields as JSON, each with {page, bbox, text}
-document-extractor extract samples/invoice-northwind-classic.pdf --schema schemas/invoice.yaml
+For local inference, install `.[hf,demo]` and set `MS_BACKEND=hf`. The defaults are Qwen2.5-7B-Instruct for generation, bge-m3 for embeddings, and Florence-2-large for OCR. Models download on first use. Set `MS_RETRIEVER=bm25` for keyword retrieval. The precomputed demo needs only `.[demo]` and a populated result cache. [Configuration](.env.example) · [CPU Space setup](docs/huggingface-space.md)
 
-# a question, answered with cited passages
-document-extractor ask samples/contract-master-services.pdf "When does the notice period start?"
-
-# a folder to one CSV (or .json)
-document-extractor batch samples --glob "invoice-*.pdf" --schema invoice --out results.csv
-
-# the web demo at http://127.0.0.1:7860 (python app.py does the same)
-document-extractor serve
-```
-
-### Using the API backend
+### Using the API backend and a local OpenAI-compatible server
 
 Any OpenAI-compatible endpoint works. In `.env`:
 
@@ -124,52 +102,73 @@ python -m llama_cpp.server --model models/qwen2.5-1.5b-instruct-q4_k_m.gguf --n_
 # then: MS_API_BASE=http://127.0.0.1:8001/v1  MS_API_KEY=local  MS_MODEL=qwen2.5-1.5b-instruct-q4_k_m
 ```
 
-### Schemas
-
-A YAML schema lists the scalar fields (`string`, `date`, `number`, `integer`) and any arrays of rows. The invoice schema defines `line_items.items` as a mapping of scalar fields for description, quantity, unit price and amount. Top-level `date_order` defaults to `DMY`. Set it to `MDY` for month-first numeric dates. Set `decimal_comma: true` for comma decimals and period thousands separators. Dates come back as `YYYY-MM-DD`. [Invoice schema](schemas/invoice.yaml) · [Contract schema](schemas/contract.yaml)
-
-Each scalar field has a typed `value`, the model's `raw` spelling, and a `status`. A `verified` field has a unique matching span. An `ambiguous` field has tied candidates, an `ungrounded` field lacks usable evidence, and a `missing` field has no value. `match_score` measures text similarity and `candidates` counts the equally best qualifying spans. Line items expose typed objects in `value` and the corresponding cell evidence in `rows`.
-
-Extraction packs pages into windows and splits oversized pages at line or word boundaries. `diagnostics` records the window count, any input clipping, successful JSON repair, and windows that still failed after repair. Invoice `checks` report arithmetic, date order and currency checks. A missing operand skips the check. Failed checks also appear in `issues`.
-
-### Sample documents and tests
-
-`samples/` includes synthetic invoices, contracts, image-only scans, and a credit note with an absent due date. The hard fixtures include draw-time coordinates for printed values and row cells. The original layouts also have typed truth, including line items on invoices. All names and figures are fictional.
+## CLI and demo
 
 ```bash
-pip install -e ".[dev]"
-python scripts/make_samples.py
-pytest
-python scripts/evaluate.py
-python scripts/evaluate.py --qa --out eval/run.json
+document-extractor extract samples/invoice-us.pdf --schema invoice --date-order MDY --out invoice.json
+document-extractor extract samples/invoice-german.pdf --schema schemas/invoice.yaml --decimal-comma
+document-extractor ask samples/contract-supply.pdf "Which laws govern this agreement?" --json
+document-extractor batch samples --glob 'invoice-*.pdf' --schema invoice --out invoices.csv
+document-extractor batch samples --schema invoice --out outcomes.jsonl --jsonl
+document-extractor serve --host 127.0.0.1 --port 7860
 ```
 
-The evaluator applies the locale hints recorded for each fixture. It reports per-field correct/expected counts, null abstention, and joint value and location accuracy on annotated values. A location needs the correct page and a box IoU of at least 0.5. Row F1 counts complete matching rows with multiplicity. The optional Q&A check scores an accepted answer phrase and the cited page. `--out` writes results, errors, durations and run metadata to JSON with a sibling Markdown table. Failed documents stay in the denominators.
+`extract` writes one result to stdout or `--out`. Both `extract` and `batch` accept `--date-order DMY|MDY` and `--decimal-comma` / `--no-decimal-comma`. Unspecified options retain the schema settings. `ask` prints an answer with page references or the complete answer object with `--json`.
 
-## Limitations
+Batch JSON is an array. Successes retain the extraction keys at the top level. Every input has `file`, `outcome`, `error` and `duration_seconds`. Outcomes are `ok`, `error` and `skipped-no-OCR`. JSON Lines uses one such object per line. CSV includes value, page and status columns, JSON-encoded row values and cell evidence, checks, issues and diagnostics. Single-document commands return exit code 2 for unreadable, encrypted or zero-page PDFs. Batch continues after individual errors.
 
-- The samples are synthetic and have simple layouts. The project has not been measured on real-world documents.
-- On a CPU, extraction with the open models takes tens of seconds per document, and loading Qwen, bge-m3 and Florence-2 together needs several GB of memory. The 7B default needs a GPU.
-- Florence-2 reads a scanned page in one pass, so small or dense text can be misread. On the API backend, OCR through `MS_VISION_MODEL` is implemented but has only been tested with a mocked model.
-- Source boxes come from matching the value against the page text. A same-line label can disambiguate repeated values. Ties have no source box.
-- Ambiguous numeric dates depend on the schema’s date order. Dense invoice tables may require a higher `MS_MAX_NEW_TOKENS` setting.
-- The web demo saves results under `.cache/results` and reuses them for the same file, schema and model.
+`python app.py` also launches the demo. Choose a sample or upload a PDF, select its schema and locale, then extract. Numbered source boxes correspond to field and cell entries on the selected page. The demo discovers schema files in `schemas/*.yaml`. Set `MS_DEMO_PRECOMPUTED=1` to browse cached sample extractions and answers. Cache misses display a message. The original interface is shown in the [archived demo recording](assets/demo.mp4).
 
-## Roadmap
+## Schemas and output
 
-- [x] Repository scaffold and README
-- [x] PDF parsing with page and box coordinates
-- [x] Schema-driven field extraction
-- [x] Source citation per value
-- [x] Q&A over the document (RAG)
-- [x] Batch mode
-- [x] Web demo
-- [ ] Reranking retrieved passages with `BAAI/bge-reranker-v2-m3`
-- [ ] Scanned-page OCR tested with a real vision model on the API backend
-- [ ] Hosted demo
+The bundled invoice schema defines invoice number, dates, seller, buyer, currency, subtotal, tax, total and line items. The contract schema defines title, parties, effective date, term, notice period, payment terms and governing law. YAML supports `string`, `date`, `number`, `integer` and an `array` with a mapping of scalar `items`. Dates serialize as ISO calendar dates. Numbers serialize as JSON numbers. The `raw` field preserves the original spelling. [Invoice](schemas/invoice.yaml) · [Contract](schemas/contract.yaml)
+
+A field carries `value`, `raw`, `provided`, `source`, `status`, `match_score` and `candidates`. Arrays add `rows` with the same evidence for each cell. Source coordinates use PDF points from the top left and one-based page numbers. Document-level `diagnostics`, `checks` and `issues` accompany `fields`. [Extraction JSON Schema](docs/output-schema.json) · [Design and status definitions](docs/design.md)
+
+## Results
+
+Measured results — see eval/*.md
+
+From an installed checkout with a configured backend, run the evaluator, then build the offline report. Replace `<name>` with your run name.
+
+```bash
+python scripts/evaluate.py --qa --out 'eval/<name>.json'
+python scripts/build_report.py
+```
+
+Open `report/index.html` locally. The builder reads `eval/*.json` by default. To select one run, pass the JSON path as a positional argument. Both scripts accept `--samples` for a different corpus. Building the report requires the core PDF dependencies. Viewing it needs only a browser.
+
+Evaluation `--out` writes a JSON **object** and a sibling Markdown report. Consumers can read each extraction at `attempts[].result`.
+
+| JSON key | Contents |
+|---|---|
+| `metadata` | UTC run start, backend, model, Git SHA, host CPU count, window and output budgets, optional operator-reported server thread count |
+| `attempts[]` | File, duration, error, result or null, locale run, and metrics. Readable annotations and schema settings are recorded alongside them. |
+| `metrics` | Default-locale aggregate, including `scalars`, `line_item_cells`, `per_field`, row F1 and validation flags. `total` retains the combined denominator for earlier consumers. |
+| `metrics_by_locale` | Default results and, when options differ, a hinted aggregate over the same corpus. Documents with unchanged settings reuse the default attempt. |
+| `qa[]`, `qa_totals` | Saved answers, passages, errors, durations, and answer, first-page and joint correctness |
+
+The evaluator scores value correctness, explicit null abstention, bbox annotation coverage, and joint value and location on annotated targets. Location requires the correct page and box IoU of at least 0.5. Row F1 consumes each matching prediction once. Failed extractions contribute misses when the truth and schema can be read. Unreadable annotations generate an error record. `--window-chars` overrides the document-text budget for a run. `MS_EVAL_SERVER_THREADS` records the inference server's thread setting when supplied by its operator.
+
+## Known failure modes / limitations
+
+- Line items use a hard-coded four-column invoice layout in description, quantity, unit price, amount order. Reordered columns, wrapped descriptions and rows split across windows can lose cell evidence.
+- Window budgets count document characters. Prompt instructions, model tokenization and output also consume context. Very long individual words may be clipped. A length-limited extraction gets one larger retry, which may still exceed the backend's context.
+- Only part of the synthetic truth has drawn boxes. Bbox coverage is the annotated fraction of non-null targets. A value can be correct while its location is wrong or unavailable.
+- Ambiguous numeric dates depend on an explicit order. The schema defaults to DMY and decimal comma off. Hints in fixture truth are evaluated separately. Number formatting and OCR errors can affect both parsing and grounding.
+- Small models can omit keys, repeat rows, contradict the document or cite an unrelated passage. Text matching verifies printed evidence, not the semantic choice of field. Q&A scoring uses accepted and rejected phrases and a cited page.
+- The corpus is synthetic. API vision OCR quality depends on the selected endpoint. Dense scans can produce approximate word boxes. The numeric `value` uses binary floating point and can lose precision for large amounts. The `raw` spelling retains the printed digits returned by the model.
+
+## Tests and roadmap
+
+```bash
+pip install -e '.[dev,demo]'
+python scripts/make_samples.py
+pytest -q
+```
+
+Tests use mocked model replies and local synthetic PDFs. Future work includes reranking retrieved passages, evaluating API vision OCR on real scans, and hosting a public demo.
 
 ## License
 
-[MIT](LICENSE) © Modelshifts Technology Pte. Ltd.
-
-<p align="center"><sub>Part of the <a href="https://modelshifts.com/work">Modelshifts</a> showcase.</sub></p>
+MIT © Modelshifts Technology Pte. Ltd. [License](LICENSE)

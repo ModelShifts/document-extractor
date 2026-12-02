@@ -17,3 +17,5 @@ venv/
 models/
 out/
 *.parquet
+# Locally generated offline report
+/report/

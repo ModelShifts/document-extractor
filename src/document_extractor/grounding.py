@@ -11,14 +11,15 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Iterator
+from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any, Iterable
 
 from .models import BBox, Document, ScalarValue, Source, Word
 from .pdf import page_lines
-from .schema import FieldSpec, Schema, coerce, is_missing
+from .schema import FieldSpec, Schema, coerce, is_missing, parse_decimal
 
-STRIP = " \t.,:;()[]{}\"'|*"
+STRIP = "$€£¥₹ \t.,:;()[]{}\"'|*"
 MIN_SCORE = 0.86
 MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
                "October", "November", "December"]
@@ -43,12 +44,16 @@ def variants(raw: str | None, value: Any, ftype: str, date_order: str = "DMY") -
         if float(f"{x:.2f}") == x:
             grouped, plain = f"{x:,.2f}", f"{x:.2f}"
             out += [grouped, plain, grouped.translate(str.maketrans(".,", ",.")), plain.replace(".", ",")]
+        if x < 0:
+            out += [spelling for candidate in out.copy() if candidate.startswith("-")
+                    for spelling in ("(" + candidate[1:] + ")", candidate[1:] + "-", "−" + candidate[1:])]
     elif value is not None and ftype == "date":
         y, m, d = (int(v) for v in str(value).split("-"))
         mon = MONTH_NAMES[m - 1]
         first, second = (m, d) if date_order == "MDY" else (d, m)
-        numeric = f"{first:02d}/{second:02d}/{y}"
-        out += [str(value), f"{d} {mon} {y}", numeric, numeric.replace("/", "."),
+        out += [f"{a}{sep}{b}{sep}{y}" for a in (first, f"{first:02}")
+                for b in (second, f"{second:02}") for sep in ("/", ".")]
+        out += [str(value), f"{d} {mon} {y}",
                 f"{mon} {d}, {y}", f"{d} {mon[:3]} {y}"]
     elif value is not None and ftype == "integer":
         out += [f"({value})", str(value)]
@@ -140,7 +145,8 @@ class SpanIndex:
                 if score >= MIN_SCORE:
                     yield start, end, score
 
-    def match(self, field: ScalarValue, spellings: list[str], hint: str = "", numeric: bool = False) -> ScalarValue:
+    def match(self, field: ScalarValue, spellings: list[str], hint: str = "", numeric: bool = False,
+              amount: Decimal | None = None, decimal_comma: bool = False) -> ScalarValue:
         targets = {_key(s.split()) for s in spellings} - {""}
         label = _stems(hint)
         best = (0.0, 0, 0)
@@ -148,6 +154,10 @@ class SpanIndex:
         for exact in (True, False):
             for target in targets:
                 for start, end, score in self._matches(target, exact, numeric):
+                    if amount is not None:
+                        printed = " ".join(w.text for w in self.words[start:end])
+                        if parse_decimal(printed, decimal_comma) != amount:
+                            continue
                     rank = (score, *self._label_rank(start, label))
                     if rank > best:
                         best = rank
@@ -156,6 +166,9 @@ class SpanIndex:
                         winners.add((start, end))
             if winners:
                 break
+        # A raw spelling and a normalized spelling may describe the same occurrence.
+        winners = {(a, b) for a, b in winners if not any(
+            c <= a and b <= d and (a, b) != (c, d) for c, d in winners)}
         field.candidates = len(winners)
         if winners:
             field.match_score = best[0]
@@ -180,7 +193,11 @@ def ground_scalar(raw: Any, spec: FieldSpec, schema: Schema, index: SpanIndex) -
             cell.status = "ungrounded"
         return cell
     spellings = variants(cell.raw, value, spec.type, schema.date_order)
-    return index.match(cell, spellings, f"{spec.name} {spec.description}", spec.type != "string")
+    amount = None
+    if spec.type == "number":
+        amount = parse_decimal(raw, schema.decimal_comma) if isinstance(raw, str) else Decimal(str(raw))
+    return index.match(cell, spellings, f"{spec.name} {spec.description}", spec.type != "string",
+                       amount=amount, decimal_comma=schema.decimal_comma)
 
 
 def find_span(doc: Document, text: str, words: list[Word] | None = None,
@@ -200,4 +217,5 @@ def find_span(doc: Document, text: str, words: list[Word] | None = None,
 def ground(doc: Document, raw: str | None, value: Any, ftype: str = "string", hint: str = "") -> Source | None:
     """Return the unique best source when the value can be grounded."""
     index = SpanIndex.document(doc)
-    return index.match(ScalarValue(raw=raw, value=value), variants(raw, value, ftype), hint, ftype != "string").source
+    return index.match(ScalarValue(raw=raw, value=value), variants(raw, value, ftype), hint, ftype != "string",
+                       amount=parse_decimal(raw or str(value)) if ftype == "number" else None).source

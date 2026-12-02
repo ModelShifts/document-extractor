@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Settings
+from .schema import load_schema, with_locale
 from .pdf import NoTextLayerError
 
 
@@ -30,7 +31,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     from .pipeline import run_extract
 
     settings = _settings()
-    result = run_extract(args.file, args.schema, settings)
+    result = run_extract(args.file, with_locale(load_schema(args.schema), args.date_order, args.decimal_comma), settings)
     text = json.dumps(result.to_json_dict(), indent=2, ensure_ascii=False)
     if args.out:
         Path(args.out).write_text(text + "\n")
@@ -56,41 +57,56 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 def cmd_batch(args: argparse.Namespace) -> int:
     from .pipeline import run_extract
-    from .schema import load_schema
 
     settings = _settings()
     files = sorted(Path(args.dir).glob(args.glob))
     if not files:
         print(f"no PDF files in {args.dir}", file=sys.stderr)
         return 1
-    field_names = load_schema(args.schema).field_names
+    schema = with_locale(load_schema(args.schema), args.date_order, args.decimal_comma)
+    out = Path(args.out)
+    jsonl = args.jsonl or out.suffix.lower() == ".jsonl"
     results, rows = [], []
     for f in files:
-        t0 = time.time()
+        start = time.monotonic()
+        record = {"file": f.name, "outcome": "ok", "error": None}
+        row = {}
         try:
-            r = run_extract(f, args.schema, settings)
+            r = run_extract(f, schema, settings)
+            record.update(r.to_json_dict(), file=f.name)
+            if r.diagnostics.parse_error:
+                record.update(outcome="error", error=f"Invalid model JSON in windows {r.diagnostics.failed_windows}")
+            for name, fv in r.fields.items():
+                row[name] = json.dumps(fv.value, ensure_ascii=False) if fv.rows is not None else fv.value
+                row[f"{name}_page"] = fv.source.page if fv.source else None
+                row[f"{name}_status"] = fv.status
+                if fv.rows is not None:
+                    row[f"{name}_cells"] = json.dumps(record["fields"][name]["rows"], ensure_ascii=False)
+            for name in ("checks", "issues", "diagnostics"):
+                row[name] = json.dumps(record[name], ensure_ascii=False)
         except NoTextLayerError as exc:
-            print(f"skip {f.name}: {exc}", file=sys.stderr)
-            rows.append({"file": f.name, "error": str(exc)})
-            continue
-        print(f"{f.name}: done in {time.time() - t0:.1f}s", file=sys.stderr)
-        results.append(r.to_json_dict())
-        row = {"file": f.name, "error": ""}
-        for name in field_names:
-            fv = r.fields[name]
-            row[name] = "" if fv.value is None else fv.value
-            row[f"{name}_page"] = fv.source.page if fv.source else ""
-        rows.append(row)
-    out = Path(args.out)
-    if out.suffix.lower() == ".csv":
-        cols = ["file"] + [c for n in field_names for c in (n, f"{n}_page")] + ["error"]
+            record.update(outcome="skipped-no-OCR", error=str(exc))
+        except Exception as exc:
+            record.update(outcome="error", error=f"{type(exc).__name__}: {exc}")
+        record["duration_seconds"] = time.monotonic() - start
+        results.append(record)
+        rows.append({**row, **{k: record[k] for k in ("file", "outcome", "error", "duration_seconds")}})
+        print(f"{f.name}: {record['outcome']}", file=sys.stderr)
+    if jsonl:
+        out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
+    elif out.suffix.lower() == ".csv":
+        cols = ["file", "outcome", "error", "duration_seconds"]
+        for field in schema.fields:
+            cols.extend([field.name, f"{field.name}_page", f"{field.name}_status"])
+            if field.items:
+                cols.append(f"{field.name}_cells")
         with out.open("w", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
+            writer = csv.DictWriter(fh, fieldnames=cols + ["issues", "checks", "diagnostics"])
             writer.writeheader()
             writer.writerows(rows)
     else:
         out.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n")
-    print(f"wrote {out} ({len(results)} of {len(files)} files extracted)", file=sys.stderr)
+    print(f"wrote {out} ({len(results)} outcomes)", file=sys.stderr)
     return 0
 
 
@@ -124,6 +140,11 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--schema", required=True)
     b.add_argument("--out", required=True, help="results.csv or results.json")
     b.add_argument("--glob", default="*.pdf", help="which files to read, e.g. 'invoice-*.pdf' (default: *.pdf)")
+    b.add_argument("--jsonl", action="store_true", help="write one JSON outcome per line")
+    for command in (e, b):
+        command.add_argument("--date-order", choices=["DMY", "MDY"], help="override schema numeric date order")
+        command.add_argument("--decimal-comma", action=argparse.BooleanOptionalAction, default=None,
+                             help="override schema decimal-comma setting")
     b.set_defaults(func=cmd_batch)
 
     s = sub.add_parser("serve", help="start the local web demo (Gradio)")

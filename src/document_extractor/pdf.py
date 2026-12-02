@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pdfplumber
+from pdfminer.pdfdocument import PDFPasswordIncorrect
+from pdfminer.pdfexceptions import PDFException
+from pdfplumber.utils.exceptions import PdfminerException
 import pypdfium2 as pdfium
 from PIL import Image
 
@@ -32,7 +35,32 @@ def render_page(path: str | Path, page_number: int, scale: float = 2.0) -> Image
         pdf.close()
 
 
+class PDFInputError(ValueError):
+    """A PDF cannot be read as a document."""
+
+
+class EmptyPDFError(PDFInputError):
+    pass
+
+
+class EncryptedPDFError(PDFInputError):
+    pass
+
+
+class CorruptPDFError(PDFInputError):
+    pass
+
+
 def load_pdf(path: str | Path, ocr: "OCREngine | None" = None) -> Document:
+    try:
+        return _read_pdf(Path(path), ocr)
+    except (PdfminerException, PDFException) as exc:
+        if isinstance(exc, PDFPasswordIncorrect) or isinstance(exc.__context__, PDFPasswordIncorrect):
+            raise EncryptedPDFError(f"{Path(path).name}: encrypted PDF requires a password") from exc
+        raise CorruptPDFError(f"{Path(path).name}: corrupt PDF ({exc})") from exc
+
+
+def _read_pdf(path: str | Path, ocr: "OCREngine | None" = None) -> Document:
     """Read every page of ``path`` into a :class:`Document`.
 
     If a page has no usable text layer, ``ocr`` is used to recognise it. When no
@@ -41,13 +69,17 @@ def load_pdf(path: str | Path, ocr: "OCREngine | None" = None) -> Document:
     path = Path(path)
     pages: list[Page] = []
     with pdfplumber.open(str(path)) as pdf:
+        if pdf.doc.encryption:
+            raise EncryptedPDFError(f"{path.name}: encrypted PDF")
+        if not pdf.pages:
+            raise EmptyPDFError(f"{path.name}: zero-page PDF")
         for i, p in enumerate(pdf.pages, start=1):
             words = [
                 Word(text=w["text"], page=i, bbox=(float(w["x0"]), float(w["top"]), float(w["x1"]), float(w["bottom"])))
                 for w in p.extract_words(keep_blank_chars=False, use_text_flow=False)
             ]
             page = Page(number=i, width=float(p.width), height=float(p.height), words=words)
-            if len(words) < MIN_TEXT_WORDS and (p.images or not words):
+            if len(words) < MIN_TEXT_WORDS and p.images:
                 if ocr is None:
                     raise NoTextLayerError(path.name, i)
                 image = render_page(path, i, scale=OCR_SCALE)
